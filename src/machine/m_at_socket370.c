@@ -2759,6 +2759,9 @@ machine_at_3iwme_init(const machine_t *model)
    device 07h and an optional Intel 82559 LAN at bus 1 device 01h
    (TPS Tables 50 and 52). The BIOS is Intel/AMI in split .BIO/.BBO
    form in a 4 Mbit firmware hub. */
+/* P08-0017 predates Pentium III support (Spec Update section 5: P10
+   or later is required); it boots a Pentium III but reports it at
+   66 MHz bus, so it is kept for Celeron configurations. */
 static const device_config_t ca810_config[] = {
     // clang-format off
     {
