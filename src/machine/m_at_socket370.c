@@ -2882,7 +2882,12 @@ machine_at_ca810_init(const machine_t *model)
         device_add(machine_get_net_device(machine));
 
     /* The codec binds to the most recently created AC'97 controller,
-       so the ES1373 must come after the ICH and the CS4297 after it. */
+       so the ES1373 must come after the ICH and the CS4297 after it.
+       The single MIDI/game connector (TPS 1.11.3) is wired to the
+       Super I/O (the BIOS programs its LD09/LD0B at 0201h/0330h);
+       the ES1373's own legacy game port stays off unless a driver
+       sets JYSTK_EN, and its MIDI is PCI-register based, so neither
+       collides with the Super I/O ports in normal use. */
     if (sound_card_current[0] == SOUND_INTERNAL) {
         device_add(machine_get_snd_device(machine));
         device_add(&cs4297_device);
