@@ -36,6 +36,7 @@
 #include <beige/automation.h>
 #include <beige/debug_cmd.h>
 #include <beige/gdbstub.h>
+#include <beige/ibm5140_power.h>
 #include <beige/io.h>
 #include <beige/timer.h>
 #include <beige/nvr.h>
@@ -633,6 +634,7 @@ idle_hard_reset(void)
     /* Trigger a hard reset if one is pending. */
     if (hard_reset_pending) {
         hard_reset_pending = 0;
+        ibm5140_power_hard_off();
         pc_reset_hard_close();
         pc_reset_hard_init();
     }
