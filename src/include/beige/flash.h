@@ -185,6 +185,8 @@ extern const device_t sst_flash_49lf020a_device;
 extern const device_t sst_flash_49lf003_device;
 extern const device_t sst_flash_49lf030_device;
 extern const device_t sst_flash_49lf004_device;
+extern const device_t intel_flash_82802ab_device;
+extern const device_t intel_flash_82802ac_device;
 extern const device_t sst_flash_49lf004c_device;
 extern const device_t sst_flash_49lf040_device;
 extern const device_t sst_flash_49lf008_device;

@@ -2887,7 +2887,7 @@ machine_at_ca810_init(const machine_t *model)
         pci_register_bus_slot(bus, slots[i][0], PCI_CARD_NORMAL,
                               slots[i][1], slots[i][2], slots[i][3], slots[i][4]);
 
-    device_add(&sst_flash_49lf004_device);
+    device_add(&intel_flash_82802ab_device);
     /* Two DIMMs of PC100 SDRAM, 512 MB in all (TPS 1.1). */
     spd_register_ex(SPD_TYPE_SDRAM, 0x3, 0, 256, 0);
 

@@ -49,6 +49,10 @@ struct sst_t {
     uint8_t id;
     uint8_t has_bbp;
     uint8_t is_39;
+    uint8_t is_intel; /* Intel 82802AB/AC FWH command set */
+    uint8_t status_mode;
+    uint8_t status;
+    uint8_t lock[16]; /* Intel FWH block lock registers, default 01h */
     uint8_t page_bytes;
     uint8_t sdp;
     uint8_t bbp_first_8k;
@@ -115,6 +119,9 @@ typedef struct sst_bios_t {
                                  /* 1st cycle variant only on 39 */
 
 #define SST           0xbf /* SST Manufacturer's ID */
+#define INTEL         0x89 /* Intel Manufacturer's ID */
+#define I82802AB      0xad00 /* 4 Mbit device code ADh */
+#define I82802AC      0xac00 /* 8 Mbit device code ACh */
 
 #define SST29EE512    0x5d00
 #define SST29LE_VE512 0x3d00
@@ -379,6 +386,72 @@ sst_buf_write(sst_t *dev, uint32_t addr, uint8_t val)
         timer_on_auto(&dev->page_write_timer, 210.0);
 }
 
+/* Intel 82802AB/AC Firmware Hub CUI (datasheet Table 2): single-cycle
+   commands, 64 KB blocks, status register reads after erase/program. */
+static void
+intel_fwh_write(sst_t *dev, uint32_t addr, uint8_t val)
+{
+    addr &= dev->mask;
+
+    switch (dev->command_state) {
+        case 1: /* Block erase confirm */
+            dev->status = 0x80; /* WSM ready */
+            if (val != 0xd0)
+                dev->status |= 0x30; /* Improper command sequence */
+            else if (dev->lock[(addr >> 16) & 15] & 0x01)
+                dev->status |= 0x22; /* Erase error, block locked */
+            else {
+                memset(&dev->array[addr & ~0xffff], 0xff, 0x10000);
+                dev->dirty = 1;
+            }
+            dev->command_state = 0;
+            dev->status_mode   = 1;
+            break;
+        case 2: /* Program data */
+            dev->status = 0x80;
+            if (dev->lock[(addr >> 16) & 15] & 0x01)
+                dev->status |= 0x12; /* Program error, block locked */
+            else {
+                if ((dev->array[addr] & val) != val)
+                    dev->status |= 0x10; /* Cannot program 0 back to 1 */
+                dev->array[addr] &= val;
+                dev->dirty = 1;
+            }
+            dev->command_state = 0;
+            dev->status_mode   = 1;
+            break;
+        default:
+            dev->id_mode     = 0;
+            dev->status_mode = 0;
+            switch (val) {
+                case 0xb0: /* Suspend: operations complete immediately */
+                case 0xd0: /* Resume */
+                    break;
+                case 0xff: /* Read array */
+                    break;
+                case 0x90: /* Read identifier codes */
+                    dev->id_mode = 1;
+                    break;
+                case 0x70: /* Read status register */
+                    dev->status_mode = 1;
+                    break;
+                case 0x50: /* Clear status register */
+                    dev->status = 0x80;
+                    break;
+                case 0x20: /* Block erase setup */
+                    dev->command_state = 1;
+                    break;
+                case 0x40: /* Program setup */
+                case 0x10: /* Alternate program setup */
+                    dev->command_state = 2;
+                    break;
+                default:
+                    break;
+            }
+            break;
+    }
+}
+
 static void
 sst_write(uint32_t addr, uint8_t val, void *priv)
 {
@@ -389,6 +462,11 @@ sst_write(uint32_t addr, uint8_t val, void *priv)
 
     if (dev->write_protect)
         return;
+
+    if (dev->is_intel) {
+        intel_fwh_write(dev, addr, val);
+        return;
+    }
 
     addr &= dev->mask;
 
@@ -476,7 +554,9 @@ sst_read(uint32_t addr, void *priv)
 
     addr &= dev->mask;
 
-    if (dev->id_mode)
+    if (dev->status_mode)
+        ret = dev->status;
+    else if (dev->id_mode)
         ret = sst_read_id(addr, priv);
     else
         ret = dev->array[addr];
@@ -492,7 +572,7 @@ sst_readw(uint32_t addr, void *priv)
 
     addr &= dev->mask;
 
-    if (dev->id_mode)
+    if (dev->id_mode || dev->status_mode)
         ret = sst_read(addr, priv) | (sst_read(addr + 1, priv) << 8);
     else
         ret = *(uint16_t *) &dev->array[addr];
@@ -508,7 +588,7 @@ sst_readl(uint32_t addr, void *priv)
 
     addr &= dev->mask;
 
-    if (dev->id_mode)
+    if (dev->id_mode || dev->status_mode)
         ret = sst_readw(addr, priv) | (sst_readw(addr + 2, priv) << 16);
     else
         ret = *(uint32_t *) &dev->array[addr];
@@ -600,6 +680,9 @@ sst_flash_reset(sst_t *dev)
 {
     dev->command_state = 0;
     dev->id_mode       = 0;
+    dev->status_mode   = 0;
+    dev->status        = 0x80;
+    memset(dev->lock, 0x01, sizeof(dev->lock));
 }
 
 sst_t *
@@ -609,6 +692,9 @@ sst_flash_create(const device_t *model, const sst_flash_cfg_t *cfg)
     sst_t *dev = calloc(1, sizeof(sst_t));
 
     dev->manufacturer = model->local & 0xff;
+    dev->is_intel     = (dev->manufacturer == INTEL);
+    dev->status       = 0x80;
+    memset(dev->lock, 0x01, sizeof(dev->lock));
     dev->id           = (model->local >> 8) & 0xff;
     dev->has_bbp      = (dev->manufacturer == WINBOND) && ((model->local & 0xff00) >= W29C020);
     dev->is_39        = (dev->manufacturer == SST) && ((model->local & 0xff00) >= SST39SF512);
@@ -904,6 +990,13 @@ sst_init(const device_t *info)
             dev->chip->dirty = 1;
     }
 
+    if (dev->chip->is_intel) {
+        dev->fwh_mapped = 1;
+        mem_mapping_add(&dev->fwh_regs, 0xffc00000 - dev->chip->size, dev->chip->size,
+                        sst_fwh_reg_read, NULL, NULL, sst_fwh_reg_write, NULL, NULL,
+                        NULL, MEM_MAPPING_EXTERNAL, dev);
+    }
+
     sst = dev;
 
     if (dev->force_128)
@@ -941,7 +1034,35 @@ sst_fwh_reg_read(uint32_t addr, void *priv)
 {
     const sst_bios_t *dev = (sst_bios_t *) priv;
 
+    if (dev->chip->is_intel) {
+        /* 82802AB register map (datasheet Table 5), at FFB80000h. */
+        if ((addr & 0xffff) == 0x0002)
+            return dev->chip->lock[(addr >> 16) & 15];
+        if (addr == 0xffbc0100)
+            return dev->fwh_gpi;
+        if (addr == 0xffbc015f)
+            return 0x40; /* RNG present, enabled */
+        if ((addr == 0xffbc0160) || (addr == 0xffbc0161))
+            return 0x00;
+        return 0xff;
+    }
+
     return ((addr & 0x3fff) == 0x0100) ? dev->fwh_gpi : 0xff;
+}
+
+static void
+sst_fwh_reg_write(uint32_t addr, uint8_t val, void *priv)
+{
+    sst_bios_t *dev = (sst_bios_t *) priv;
+    uint8_t    *lock;
+
+    if (!dev->chip->is_intel || ((addr & 0xffff) != 0x0002))
+        return;
+
+    lock = &dev->chip->lock[(addr >> 16) & 15];
+    if (*lock & 0x02) /* Lock-down: only reset clears it */
+        return;
+    *lock = val & 0x07;
 }
 
 void
@@ -1280,6 +1401,34 @@ const device_t sst_flash_49lf004_device = {
     .internal_name = "sst_flash_49lf004",
     .flags         = 0,
     .local         = SST | SST49LF004 | SIZE_4M,
+    .init          = sst_init,
+    .close         = sst_close,
+    .reset         = sst_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t intel_flash_82802ab_device = {
+    .name          = "Intel 82802AB Firmware Hub",
+    .internal_name = "intel_flash_82802ab",
+    .flags         = 0,
+    .local         = INTEL | I82802AB | SIZE_4M,
+    .init          = sst_init,
+    .close         = sst_close,
+    .reset         = sst_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t intel_flash_82802ac_device = {
+    .name          = "Intel 82802AC Firmware Hub",
+    .internal_name = "intel_flash_82802ac",
+    .flags         = 0,
+    .local         = INTEL | I82802AC | SIZE_8M,
     .init          = sst_init,
     .close         = sst_close,
     .reset         = sst_reset,
