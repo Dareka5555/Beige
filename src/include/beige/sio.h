@@ -88,6 +88,9 @@ extern const device_t fdc37mx0x_device;
 
 extern const device_t fdc37c67x_device;
 
+/* SMSC LPC47B27x (Beige) */
+extern const device_t lpc47b27x_device;
+
 /* ITE */
 extern const device_t it8661f_device;
 extern const device_t it8671f_device;
