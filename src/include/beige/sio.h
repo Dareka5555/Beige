@@ -93,6 +93,9 @@ extern const device_t fdc37c67x_device;
    regardless of the logical device 7 Activate bit and CR70/CR72
    defaults, as on the Intel CA810 (its BIOS never programs them). */
 #define LPC47B27X_KBC_ALWAYS 0x00001
+/* SYSOPT strapped high: configuration port at 04Eh/04Fh instead of
+   02Eh/02Fh (data sheet p. 150). */
+#define LPC47B27X_CFG_4E     0x00002
 extern const device_t lpc47b27x_device;
 
 /* ITE */
