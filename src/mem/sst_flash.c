@@ -923,6 +923,9 @@ sst_set_xor(int enable)
     sst_set_xor_mask((!!enable) << 17);
 }
 
+static uint8_t sst_fwh_reg_read(uint32_t addr, void *priv);
+static void    sst_fwh_reg_write(uint32_t addr, uint8_t val, void *priv);
+
 static void
 sst_reset(void *priv)
 {
