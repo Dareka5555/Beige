@@ -2828,11 +2828,10 @@ const device_t ca810_device = {
 int
 machine_at_ca810_init(const machine_t *model)
 {
-    /* Four PCI slots on bus 1, devices 08h-0Bh, PIRQ rotation per TPS
-       Table 52; the on-board audio (device 07h) takes PIRQC and the
-       optional LAN (device 01h) PIRQD. Table 52 is phrased as an
-       example, so the audio/LAN PIRQ assignment still wants checking
-       against the BIOS's own $PIR table after POST. */
+    /* Four PCI slots on bus 1, devices 08h-0Bh, with the PIRQ rotation
+       of TPS Table 52; the on-board audio (device 07h) takes PIRQC
+       and the optional LAN (device 01h) PIRQD. Confirmed against the
+       BIOS's own $PIR table (F000:3260, links 60h-63h = PIRQA-D). */
     static const uint8_t slots[4][5] = {
         { 0x08, 1, 2, 3, 4 }, { 0x09, 2, 3, 4, 1 },
         { 0x0a, 3, 4, 1, 2 }, { 0x0b, 4, 1, 2, 3 }
