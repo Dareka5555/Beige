@@ -1874,6 +1874,10 @@ extern int             machine_at_3iwme_init(const machine_t *);
 #ifdef EMU_DEVICE_H
 extern const device_t  threeiwme_device;
 #endif
+extern int             machine_at_ca810_init(const machine_t *);
+#ifdef EMU_DEVICE_H
+extern const device_t  ca810_device;
+#endif
 #ifdef EMU_DEVICE_H
 extern const device_t  cairo5_device;
 #endif

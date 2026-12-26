@@ -28953,6 +28953,60 @@ const machine_t machines[] = {
         .aliases                  = { "" }
     },
 
+    /* Beige: Intel CA810 (Cayman), late revision (AA A09251-300/
+       A09253-300 or later, Pentium III support): the 82810 GMCH and
+       82801AA (ICH), an SMSC LPC47B272 Super I/O, a Creative AudioPCI
+       64V (ES1373) with a CS4297 codec and an optional Intel 82559
+       LAN (TPS). Intel/AMI BIOS P12-0021 by default, P10-0019 and
+       P08-0017 selectable, in split .BIO/.BBO form. */
+    {
+        .name              = "[Intel 810] Intel CA810",
+        .internal_name     = "ca810",
+        .type              = MACHINE_TYPE_SOCKET370,
+        .chipset           = MACHINE_CHIPSET_INTEL_I810,
+        .init              = machine_at_ca810_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET370,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 66666667,
+            .max_bus     = 100000000,
+            .min_voltage = 1050,
+            .max_voltage = 2100,
+            .min_multi   = MACHINE_MULTIPLIER_FIXED,
+            .max_multi   = MACHINE_MULTIPLIER_FIXED
+        },
+        .bus_flags = MACHINE_PS2_NOI97 | MACHINE_BUS_USB,
+        .flags     = MACHINE_IDE_DUAL | MACHINE_VIDEO | MACHINE_SOUND | MACHINE_NIC | MACHINE_GAMEPORT | MACHINE_ACPI | MACHINE_USB | MACHINE_UART_DUAL,
+        .ram       = {
+            .min  = 32768,
+            .max  = 524288,
+            .step = 32768
+        },
+        .nvrmask                  = 255,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = NULL,
+        .kbc_params               = 0x00000000,
+        .nvr_device               = NULL,
+        .nvr_params               = 0x00000000,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x00000cf0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = &ca810_device,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = &i810_gfx_device,
+        .snd_device               = &es1373_onboard_device,
+        .net_device               = &i82559c_onboard_device,
+        .aliases                  = { "Intel Cayman", "" }
+    },
+
     /* Intel 810E */
     /* Beige: the 82810E and the 82801AA (ICH), a Winbond W83627HF Super I/O
        with its hardware monitor and an AD1881 codec (The Retro Web). Award

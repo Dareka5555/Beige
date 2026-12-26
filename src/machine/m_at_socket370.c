@@ -2752,3 +2752,142 @@ machine_at_3iwme_init(const machine_t *model)
 
     return ret;
 }
+
+/* Beige: Intel CA810 (Cayman), late revision (AA A09251-300/A09253-300
+   or later): the 82810 GMCH and 82801AA (ICH), an SMSC LPC47B272 Super
+   I/O, a Creative AudioPCI 64V (ES1373) with a CS4297 codec at bus 1
+   device 07h and an optional Intel 82559 LAN at bus 1 device 01h
+   (TPS Tables 50 and 52). The BIOS is Intel/AMI in split .BIO/.BBO
+   form in a 4 Mbit firmware hub. */
+static const device_config_t ca810_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "ca810_p12",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "Intel/AMI BIOS - Revision P12-0021 (8C1A100A.86A.0021.P12)",
+                .internal_name = "ca810_p12",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 6,
+                .local         = 0,
+                .size          = 524288,
+                .files         = { "roms/machines/ca810/P12-0021.BIO", "roms/machines/ca810/P12-0021.BI1",
+                                   "roms/machines/ca810/P12-0021.BI2", "roms/machines/ca810/P12-0021.BI3",
+                                   "roms/machines/ca810/P12-0021.BI4", "roms/machines/ca810/P12-0021.BBO", "" }
+            },
+            {
+                .name          = "Intel/AMI BIOS - Revision P10-0019 (8C1A100A.86A.0019.P10)",
+                .internal_name = "ca810_p10",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 6,
+                .local         = 0,
+                .size          = 524288,
+                .files         = { "roms/machines/ca810/P10-0019.BIO", "roms/machines/ca810/P10-0019.BI1",
+                                   "roms/machines/ca810/P10-0019.BI2", "roms/machines/ca810/P10-0019.BI3",
+                                   "roms/machines/ca810/P10-0019.BI4", "roms/machines/ca810/P10-0019.BBO", "" }
+            },
+            {
+                .name          = "Intel/AMI BIOS - Revision P08-0017 (CA81020A.86A.0017.P08)",
+                .internal_name = "ca810_p08",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 6,
+                .local         = 0,
+                .size          = 524288,
+                .files         = { "roms/machines/ca810/P08-0017.BIO", "roms/machines/ca810/P08-0017.BI1",
+                                   "roms/machines/ca810/P08-0017.BI2", "roms/machines/ca810/P08-0017.BI3",
+                                   "roms/machines/ca810/P08-0017.BI4", "roms/machines/ca810/P08-0017.BBO", "" }
+            },
+            { .files_no = 0 }
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t ca810_device = {
+    .name          = "Intel CA810 (Cayman)",
+    .internal_name = "ca810",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = ca810_config
+};
+
+int
+machine_at_ca810_init(const machine_t *model)
+{
+    /* Four PCI slots on bus 1, devices 08h-0Bh, PIRQ rotation per TPS
+       Table 52; the on-board audio (device 07h) takes PIRQC and the
+       optional LAN (device 01h) PIRQD. Table 52 is phrased as an
+       example, so the audio/LAN PIRQ assignment still wants checking
+       against the BIOS's own $PIR table after POST. */
+    static const uint8_t slots[4][5] = {
+        { 0x08, 1, 2, 3, 4 }, { 0x09, 2, 3, 4, 1 },
+        { 0x0a, 3, 4, 1, 2 }, { 0x0b, 4, 1, 2, 3 }
+    };
+    int         ret = 0;
+    const char *fn[2];
+    uint8_t     bus;
+
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn[0] = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    fn[1] = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 5);
+    ret   = bios_load_intel(fn[0], fn[1], 524288, 0);
+    device_context_restore();
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_VIDEO,       1, 0, 0, 0);
+    pci_register_slot(0x1e, PCI_CARD_BRIDGE,      0, 0, 0, 0);
+    pci_register_slot(0x1f, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+
+    device_add(&i810_device);
+    device_add(&ich_device);
+    bus = pci_bridge_get_bus_index(device_add(&ich_hub_bridge_device));
+    pci_register_bus_slot(bus, 0x01, PCI_CARD_NETWORK, 4, 0, 0, 0);
+    pci_register_bus_slot(bus, 0x07, PCI_CARD_SOUND,   3, 0, 0, 0);
+    for (int i = 0; i < 4; i++)
+        pci_register_bus_slot(bus, slots[i][0], PCI_CARD_NORMAL,
+                              slots[i][1], slots[i][2], slots[i][3], slots[i][4]);
+
+    device_add(&sst_flash_49lf004_device);
+    /* Two DIMMs of PC100 SDRAM, 512 MB in all (TPS 1.1). */
+    spd_register_ex(SPD_TYPE_SDRAM, 0x3, 0, 256, 0);
+
+    if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    device_add(&lpc47b27x_device);
+
+    if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
+        device_add(machine_get_net_device(machine));
+
+    /* The codec binds to the most recently created AC'97 controller,
+       so the ES1373 must come after the ICH and the CS4297 after it. */
+    if (sound_card_current[0] == SOUND_INTERNAL) {
+        device_add(machine_get_snd_device(machine));
+        device_add(&cs4297_device);
+    }
+
+    return ret;
+}
