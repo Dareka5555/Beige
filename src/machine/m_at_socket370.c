@@ -2893,7 +2893,7 @@ machine_at_ca810_init(const machine_t *model)
 
     if (gfxcard[0] == VID_INTERNAL) {
         /* DC-100 display cache is a manufacturing option (TPS 1.1). */
-        if (device_get_config_int("display_cache"))
+        if (machine_get_config_int("display_cache"))
             device_add(&i810dc_gfx_device);
         else
             device_add(machine_get_vid_device(machine));
