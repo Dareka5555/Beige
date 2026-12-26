@@ -89,6 +89,10 @@ extern const device_t fdc37mx0x_device;
 extern const device_t fdc37c67x_device;
 
 /* SMSC LPC47B27x (Beige) */
+/* The 8042 host interface is always decoded at 60h/64h on IRQ 1/12,
+   regardless of the logical device 7 Activate bit and CR70/CR72
+   defaults, as on the Intel CA810 (its BIOS never programs them). */
+#define LPC47B27X_KBC_ALWAYS 0x00001
 extern const device_t lpc47b27x_device;
 
 /* ITE */

@@ -2877,7 +2877,7 @@ machine_at_ca810_init(const machine_t *model)
     if (gfxcard[0] == VID_INTERNAL)
         device_add(machine_get_vid_device(machine));
 
-    device_add(&lpc47b27x_device);
+    device_add_params(&lpc47b27x_device, (void *) LPC47B27X_KBC_ALWAYS);
 
     if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
         device_add(machine_get_net_device(machine));

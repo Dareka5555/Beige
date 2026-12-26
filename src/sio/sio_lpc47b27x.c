@@ -26,11 +26,17 @@
  *          The legacy devices are Beige's own FDC, UARTs, parallel
  *          port, KBC (AMI firmware), game port and MPU-401 core.
  *          Not implemented: the PME runtime registers are a plain
- *          register file (GPIO, fan PWM/tachometer, watchdog, LED
- *          and wake logic have no effect), the serial port 2 IR
- *          (CIrCC) block, UART MIDI/high-speed modes, and the
- *          KRESET/Gate A20 selection bits. There is no hardware
- *          monitor (voltage/temperature ADC) in this chip.
+ *          register file with data sheet defaults, write-1-to-clear
+ *          status and reserved offsets reading 0 (GPIO, fan
+ *          PWM/tachometer, watchdog, LED, SMI, Device Disable and
+ *          wake logic have no effect), the serial port 2 IR
+ *          (CIrCC) block, UART MIDI/high-speed modes, the KBC
+ *          KRST_GA20 bits (P12 polarity, K/M isolation and latch,
+ *          KRESET/Gate A20 and Port 92 selection) and the PME
+ *          CLOCKI32/FDC_PP bits, which are stored only. The VTR
+ *          power domain is approximated by the machine reset.
+ *          There is no hardware monitor (voltage/temperature ADC)
+ *          in this chip.
  *
  * Authors: Beige contributors.
  *
@@ -111,6 +117,7 @@ typedef struct lpc47b27x_t {
     void     *kbc;
     void     *gameport;
     mpu_t    *mpu;
+    int       kbc_always;
 } lpc47b27x_t;
 
 static void    lpc47b27x_write(uint16_t port, uint8_t val, void *priv);
@@ -136,6 +143,19 @@ lpc47b27x_fdc_handler(lpc47b27x_t *dev)
     fdc_remove(dev->fdc);
     if (ld_active(dev, LD_FDC) && (base >= 0x0100) && (base <= 0x0ff8))
         fdc_set_base(dev->fdc, base);
+    /* CR70 = 0 selects no interrupt, CR74 = 0 is reserved and
+       4-7 select no DMA (data sheet Tables 66 and 67). The FDC
+       core has no no-DMA value, so an invalid selection keeps
+       channel 2 while the power-down gate below stops transfers
+       for an inactive device. */
+    {
+        const uint8_t irq = dev->ld_regs[LD_FDC][0x70] & 0x0f;
+        const uint8_t dma = dev->ld_regs[LD_FDC][0x74] & 0x07;
+
+        fdc_set_irq(dev->fdc, (ld_active(dev, LD_FDC) && irq) ? irq : 0xff);
+        if ((dma >= 1) && (dma <= 3))
+            fdc_set_dma_ch(dev->fdc, dma);
+    }
     fdc_set_power_down(dev->fdc, !ld_active(dev, LD_FDC));
 }
 
@@ -150,7 +170,7 @@ lpc47b27x_lpt_handler(lpc47b27x_t *dev)
     static const uint8_t irq_readout[16] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x38, 0x00, 0x08,
                                              0x00, 0x10, 0x18, 0x20, 0x00, 0x00, 0x28, 0x30 };
 
-    if (dma >= 4)
+    if ((dma == 0) || (dma >= 4)) /* 0 is reserved, 4-7: no DMA */
         dma = 0xff;
 
     lpt_port_remove(dev->lpt);
@@ -195,7 +215,7 @@ lpc47b27x_lpt_handler(lpc47b27x_t *dev)
     /* CR70 = 0 selects no interrupt (data sheet Table 66). */
     lpt_port_irq(dev->lpt, irq ? irq : 0xff);
     lpt_port_dma(dev->lpt, dma);
-    lpt_set_cnfgb_readout(dev->lpt, irq_readout[irq] | ((dma >= 4) ? 0x00 : dma));
+    lpt_set_cnfgb_readout(dev->lpt, irq_readout[irq] | ((dma == 0xff) ? 0x00 : dma));
 }
 
 static void
@@ -208,19 +228,24 @@ lpc47b27x_serial_handler(lpc47b27x_t *dev, const int uart)
     if (ld_active(dev, ld))
         dev->uart_base[uart] = make_port(dev, ld) & 0xfff8;
 
-    if (dev->uart_base[uart] != old_base) {
-        if ((old_base >= 0x0100) && (old_base <= 0x0ff8))
-            serial_remove(dev->uart[uart]);
-        if ((dev->uart_base[uart] >= 0x0100) && (dev->uart_base[uart] <= 0x0ff8))
-            serial_setup(dev->uart[uart], dev->uart_base[uart],
-                         (dev->ld_regs[ld][0x70] & 0x0f) ? (dev->ld_regs[ld][0x70] & 0x0f) : 0xff);
-    }
+    /* The UART core decodes its default COM base at init, so
+       always remove before re-adding: an inactive logical device
+       must not stay exposed at 03F8h/02F8h. */
+    serial_remove(dev->uart[uart]);
+    if ((dev->uart_base[uart] >= 0x0100) && (dev->uart_base[uart] <= 0x0ff8))
+        serial_setup(dev->uart[uart], dev->uart_base[uart],
+                     (dev->ld_regs[ld][0x70] & 0x0f) ? (dev->ld_regs[ld][0x70] & 0x0f) : 0xff);
+    (void) old_base;
 
     /* CRF0 bit 7 of serial port 1: both UARTs share one IRQ. The
        high-speed and MIDI mode bits are not implemented. */
     if (dev->ld_regs[LD_SP1][0xf0] & 0x80) {
-        const uint8_t irq = dev->ld_regs[LD_SP1][0x70] & 0x0f;
+        /* Shared IRQ: either port may carry the selection (data
+           sheet Table 70, note 1). */
+        uint8_t irq = dev->ld_regs[LD_SP1][0x70] & 0x0f;
 
+        if (!irq)
+            irq = dev->ld_regs[LD_SP2][0x70] & 0x0f;
         serial_irq(dev->uart[0], irq ? irq : 0xff);
         serial_irq(dev->uart[1], irq ? irq : 0xff);
     } else
@@ -234,15 +259,39 @@ lpc47b27x_serial_handler(lpc47b27x_t *dev, const int uart)
 static void
 lpc47b27x_kbc_handler(lpc47b27x_t *dev)
 {
-    const int      active   = ld_active(dev, LD_KBC);
     const uint16_t old_base = dev->kbc_base;
+    const uint8_t  irq_kbd  = dev->ld_regs[LD_KBC][0x70] & 0x0f;
+    const uint8_t  irq_aux  = dev->ld_regs[LD_KBC][0x72] & 0x0f;
 
-    dev->kbc_base = active ? 0x0060 : 0x0000;
-    if (dev->kbc_base != old_base)
-        kbc_at_handler(active, dev->kbc_base, dev->kbc);
-    /* CR70/CR72 = 0 selects no interrupt (data sheet Table 66). */
-    kbc_at_set_irq(0, (active && (dev->ld_regs[LD_KBC][0x70] & 0x0f)) ? (dev->ld_regs[LD_KBC][0x70] & 0x0f) : 0xffff, dev->kbc);
-    kbc_at_set_irq(1, (active && (dev->ld_regs[LD_KBC][0x72] & 0x0f)) ? (dev->ld_regs[LD_KBC][0x72] & 0x0f) : 0xffff, dev->kbc);
+    if (dev->kbc_always) {
+        /* Board strapping (LPC47B27X_KBC_ALWAYS): the 8042 host
+           interface is always decoded at 60h/64h with the keyboard
+           on IRQ 1 and the mouse on IRQ 12. The CA810 BIOS never
+           activates logical device 7 nor programs CR70/CR72 (it
+           only writes CR30 = 00h once, early in POST), yet the
+           keyboard works on the real board, so on that board
+           neither the Activate bit nor the IRQ select defaults
+           of 0 gate the KBC. A programmed CR70/CR72 still
+           overrides the IRQ. */
+        dev->kbc_base = 0x0060;
+        if (dev->kbc_base != old_base)
+            kbc_at_handler(1, dev->kbc_base, dev->kbc);
+        kbc_at_set_irq(0, irq_kbd ? irq_kbd : 1, dev->kbc);
+        kbc_at_set_irq(1, irq_aux ? irq_aux : 12, dev->kbc);
+        return;
+    }
+
+    /* Data sheet behaviour: the KBC follows the Activate bit, and
+       CR70/CR72 = 0 selects no interrupt. */
+    {
+        const int active = ld_active(dev, LD_KBC);
+
+        dev->kbc_base = active ? 0x0060 : 0x0000;
+        if (dev->kbc_base != old_base)
+            kbc_at_handler(active, dev->kbc_base, dev->kbc);
+        kbc_at_set_irq(0, (active && irq_kbd) ? irq_kbd : 0xffff, dev->kbc);
+        kbc_at_set_irq(1, (active && irq_aux) ? irq_aux : 0xffff, dev->kbc);
+    }
 }
 
 static void
@@ -258,6 +307,50 @@ lpc47b27x_game_handler(lpc47b27x_t *dev)
     gameport_remap(dev->gameport, base);
 }
 
+/* PME runtime offsets that are reserved (read 0) or read-only,
+   and the write-1-to-clear status offsets (data sheet Tables
+   59 and 60). */
+static int
+pme_reserved(const uint16_t offs)
+{
+    switch (offs) {
+        case 0x01: case 0x03: case 0x09: case 0x0f: case 0x15:
+        case 0x1b: case 0x1d: case 0x2e: case 0x49: case 0x4a:
+        case 0x51:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static int
+pme_read_only(const uint16_t offs)
+{
+    switch (offs) {
+        case 0x1f: case 0x20: case 0x21: /* FIFO/data-rate shadows */
+        case 0x59: case 0x5a:             /* fan tachometers */
+            return 1;
+        default:
+            return pme_reserved(offs);
+    }
+}
+
+static int
+pme_write_1_clear(const uint16_t offs)
+{
+    switch (offs) {
+        case 0x00:                        /* PME_STS */
+        case 0x04: case 0x05: case 0x06:  /* PME_STS1-5 */
+        case 0x07: case 0x08:
+        case 0x10: case 0x11: case 0x12:  /* SMI_STS1-5 */
+        case 0x13: case 0x14:
+        case 0x1c:                        /* MSC_STS */
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 static uint8_t
 lpc47b27x_pme_read(uint16_t port, void *priv)
 {
@@ -265,7 +358,9 @@ lpc47b27x_pme_read(uint16_t port, void *priv)
 
     const uint16_t offs = port - dev->pme_base;
 
-    return (offs < sizeof(dev->pme_regs)) ? dev->pme_regs[offs] : 0xff;
+    if (offs >= sizeof(dev->pme_regs))
+        return 0xff;
+    return pme_reserved(offs) ? 0x00 : dev->pme_regs[offs];
 }
 
 static void
@@ -277,7 +372,11 @@ lpc47b27x_pme_write(uint16_t port, uint8_t val, void *priv)
        behind these registers is not implemented. */
     const uint16_t offs = port - dev->pme_base;
 
-    if (offs < sizeof(dev->pme_regs))
+    if ((offs >= sizeof(dev->pme_regs)) || pme_read_only(offs))
+        return;
+    if (pme_write_1_clear(offs))
+        dev->pme_regs[offs] &= ~val;
+    else
         dev->pme_regs[offs] = val;
 }
 
@@ -317,7 +416,9 @@ lpc47b27x_midi_handler(lpc47b27x_t *dev)
             base = 0x0000;
     }
     mpu401_change_addr(dev->mpu, base);
-    mpu401_setirq(dev->mpu, dev->ld_regs[LD_MIDI][0x70] & 0x0f);
+    /* An inactive device never asserts its IRQ (data sheet
+       pp. 71/73); 0 also selects no interrupt. */
+    mpu401_setirq(dev->mpu, base ? (dev->ld_regs[LD_MIDI][0x70] & 0x0f) : 0);
 }
 
 static void
@@ -439,7 +540,7 @@ lpc47b27x_write(uint16_t port, uint8_t val, void *priv)
                 dev->regs[0x22] = val & 0xfd; /* bit 1 is reserved */
                 break;
             case 0x23: /* Power Mgmt (stored only) */
-                dev->regs[0x23] = val & 0x7d;
+                dev->regs[0x23] = val & 0x79;
                 break;
             case 0x24: /* OSC (stored only) */
                 dev->regs[0x24] = val & 0x4e;
@@ -478,7 +579,7 @@ lpc47b27x_write(uint16_t port, uint8_t val, void *priv)
                 case 0xf0: {
                     const uint8_t old = dev->ld_regs[ld][0xf0];
 
-                    dev->ld_regs[ld][0xf0] = val & 0x1f;
+                    dev->ld_regs[ld][0xf0] = val & 0xdf;
                     if ((old ^ val) & 0x01)
                         fdc_update_enh_mode(dev->fdc, val & 0x01);
                     if ((old ^ val) & 0x0c) {
@@ -499,7 +600,7 @@ lpc47b27x_write(uint16_t port, uint8_t val, void *priv)
                     break;
                 }
                 case 0xf1:
-                    dev->ld_regs[ld][0xf1] = val & 0x0c;
+                    dev->ld_regs[ld][0xf1] = val & 0x0d;
                     fdc_update_densel_force(dev->fdc, (val & 0x0c) >> 2);
                     break;
                 case 0xf2:
@@ -572,8 +673,8 @@ lpc47b27x_write(uint16_t port, uint8_t val, void *priv)
                     dev->ld_regs[ld][dev->cur_reg] = val & 0x0f;
                     lpc47b27x_kbc_handler(dev);
                     break;
-                case 0xf0: /* KRESET/Gate A20 select, stored only */
-                    dev->ld_regs[ld][0xf0] = val;
+                case 0xf0: /* KRST_GA20, stored only; bits 1:0 reserved */
+                    dev->ld_regs[ld][0xf0] = val & 0xfc;
                     break;
                 default:
                     break;
@@ -663,6 +764,8 @@ lpc47b27x_read(uint16_t port, void *priv)
         }
     } else if (dev->regs[0x07] < LD_NUM)
         ret = dev->ld_regs[dev->regs[0x07]][dev->cur_reg];
+    else /* unimplemented logical device: reads return 0 */
+        ret = 0x00;
 
     lpc47b27x_log("LPC47B27x: [%04X:%08X] read %02X:%02X = %02X\n",
                   CS, cpu_state.pc, dev->regs[0x07], dev->cur_reg, ret);
@@ -681,7 +784,18 @@ lpc47b27x_reset_regs(lpc47b27x_t *dev, const int soft)
     if (!soft) {
         memset(dev->regs, 0x00, sizeof(dev->regs));
         memset(dev->ld_regs, 0x00, sizeof(dev->ld_regs));
+        /* PME runtime defaults (data sheet Table 59, VTR POR
+           column; the machine reset approximates it). */
         memset(dev->pme_regs, 0x00, sizeof(dev->pme_regs));
+        dev->pme_regs[0x10] = 0x02; /* SMI_STS1 */
+        dev->pme_regs[0x1e] = 0x03; /* Force Disk Change */
+        for (uint16_t offs = 0x23; offs <= 0x48; offs++)
+            dev->pme_regs[offs] = 0x01; /* GPIO config: input */
+        dev->pme_regs[0x2e] = 0x00;     /* reserved */
+        dev->pme_regs[0x37] = 0x05;     /* GP34 */
+        dev->pme_regs[0x38] = 0x04;     /* GP35 */
+        dev->pme_regs[0x42] = 0x00;     /* GP53 */
+        dev->pme_regs[0x58] = 0x50;     /* Fan Control */
         dev->regs[0x24] = 0x04;
         dev->regs[0x26] = 0x2e; /* SYSOPT strapped low */
         dev->regs[0x27] = 0x00;
@@ -765,9 +879,11 @@ lpc47b27x_close(void *priv)
 }
 
 static void *
-lpc47b27x_init(UNUSED(const device_t *info))
+lpc47b27x_init(const device_t *info)
 {
     lpc47b27x_t *dev = (lpc47b27x_t *) calloc(1, sizeof(lpc47b27x_t));
+
+    dev->kbc_always = !!(info->local & LPC47B27X_KBC_ALWAYS);
 
     dev->fdc      = device_add_params(&fdc_at_smc_device, (void *) FDC_FLAG_PNP);
     dev->uart[0]  = device_add_inst(&ns16550_device, 1);
@@ -775,7 +891,7 @@ lpc47b27x_init(UNUSED(const device_t *info))
     dev->lpt      = device_add_inst(&lpt_port_device, 1);
     /* The LPC47B272 carries AMI KBC firmware (the trailing "2"). */
     dev->kbc      = device_add_params(&kbc_at_device, (void *) KBC_VEN_AMI);
-    dev->gameport = gameport_add(&gameport_sio_device);
+    dev->gameport = gameport_add(&gameport_sio_1io_device);
     dev->mpu      = (mpu_t *) calloc(1, sizeof(mpu_t));
     mpu401_init(dev->mpu, 0, 0, M_UART, 1);
 
