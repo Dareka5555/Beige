@@ -2810,6 +2810,21 @@ static const device_config_t ca810_config[] = {
             { .files_no = 0 }
         },
     },
+    {
+        .name           = "display_cache",
+        .description    = "Display Cache",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "None",          .value = 0 },
+            { .description = "DC-100 (4 MB)", .value = 1 },
+            { .description = "" }
+        },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -2876,8 +2891,13 @@ machine_at_ca810_init(const machine_t *model)
     /* Two DIMMs of PC100 SDRAM, 512 MB in all (TPS 1.1). */
     spd_register_ex(SPD_TYPE_SDRAM, 0x3, 0, 256, 0);
 
-    if (gfxcard[0] == VID_INTERNAL)
-        device_add(machine_get_vid_device(machine));
+    if (gfxcard[0] == VID_INTERNAL) {
+        /* DC-100 display cache is a manufacturing option (TPS 1.1). */
+        if (device_get_config_int("display_cache"))
+            device_add(&i810dc_gfx_device);
+        else
+            device_add(machine_get_vid_device(machine));
+    }
 
     device_add_params(&lpc47b27x_device, (void *) LPC47B27X_KBC_ALWAYS);
 
