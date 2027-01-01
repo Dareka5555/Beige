@@ -1912,6 +1912,30 @@ extern int             machine_at_cuv4xls_init(const machine_t *);
 #define ASUS_JEN_BUS     1 /* the processor follows the clock (cpu_bus_switch()) */
 #define ASUS_JEN_FS_PINS 2 /* the AS99127F drives the clock's FS pins */
 extern void            machine_asus_jen(void *hwm, void *clock, int flags);
+/* What machine_at_ich2_common_init() fitted, for the board's own setup after
+   it: the clock synthesizer (the 815's CK815, NULL on the 845), the ICH2
+   itself (for the boards that wire its SCI to their I/O APIC, or an ISA
+   bridge to its HIDE_ISA), and the hub bridge's secondary bus (the board's
+   PCI slots and the integrated LAN controller, device 08h). Defined in
+   m_at_socket370.c with the 815 boards; the 845 boards in
+   m_at_socket478.c share it. */
+typedef struct machine_at_ich2_t {
+    void   *clock;
+    void   *sb;
+    uint8_t hub_bus;
+} machine_at_ich2_t;
+#ifdef EMU_DEVICE_H
+extern machine_at_ich2_t machine_at_ich2_common_init_flash(const machine_t *model, const device_t *mch, const uint8_t (*slots)[5], int nslots,
+                                                            const device_t *flash, const device_t *clock);
+extern machine_at_ich2_t machine_at_ich2_common_init(const machine_t *model, const device_t *mch, const uint8_t (*slots)[5], int nslots);
+/* The Intel 810 family + ICH common init, also defined in m_at_socket370.c.
+   The board specifies its firmware hub (flash) and Super I/O (sio, with
+   sio_params), either of which may be NULL; the Super I/O fitted is
+   returned. */
+extern void             *machine_at_i810_common_init(const machine_t *model, const device_t *mch, const device_t *ich,
+                                                     const uint8_t (*slots)[5], int nslots,
+                                                     const device_t *flash, const device_t *sio, void *sio_params);
+#endif
 extern int             machine_at_cusl2c_init(const machine_t *);
 extern int             machine_at_p4b_init(const machine_t *);
 extern int             machine_at_p6i845p2i_init(const machine_t *);

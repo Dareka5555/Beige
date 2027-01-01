@@ -1247,17 +1247,13 @@ machine_at_m790mr_init(const machine_t *model)
     return ret;
 }
 
-/* Beige: the Intel 815EP + ICH2 boards (intel_i815.c, intel_ich2.c). The
-   GMCH is device 0 with its AGP bridge at device 1 (bus 1), the ICH2's LPC
-   bridge and functions device 31 and its hub interface to PCI bridge device
-   30, the PCI slots behind it (bus 2). Each board's PCI IRQ routing table
-   ($PIR) gives the wiring: the ICH2's own INTA/INTB/INTC/INTD on PIRQA, B,
-   H and D, the slots on PIRQA-H (1-8 here). */
-
-/* Beige: the clock synthesizer machine_at_ich2_common_init() fitted (the 815's
-   CK815), for the board's own setup after it. */
-static void *ich2_clock;
-static void *ich2_sb; /* the ICH2 itself, for the boards that wire its SCI to their I/O APIC */
+/* Beige: the Intel 815E/815EP + ICH2 boards (intel_i815.c, intel_ich2.c);
+   the Intel 845 + ICH2 boards in m_at_socket478.c share the common init
+   below. The GMCH is device 0 with its AGP bridge at device 1 (bus 1), the
+   ICH2's LPC bridge and functions device 31 and its hub interface to PCI
+   bridge device 30, the PCI slots behind it (bus 2). Each board's PCI IRQ
+   routing table ($PIR) gives the wiring: the ICH2's own INTA/INTB/INTC/INTD
+   on PIRQA, B, H and D, the slots on PIRQA-H (1-8 here). */
 
 /* Beige: the JEN jumper of the ASUS boards with an AS99127F, its 84h bit 0
    (set in jumper mode, read by the boot block). JumperFree, the BIOS opens
@@ -1372,15 +1368,12 @@ const device_t p3v4x_device = {
     .config        = asus_jen_config
 };
 
-/* The ICH2 hub bridge's secondary bus (the board's PCI slots and the
-   integrated LAN controller, device 08h). */
-static uint8_t ich2_hub_bus;
-
-static void
+machine_at_ich2_t
 machine_at_ich2_common_init_flash(const machine_t *model, const device_t *mch, const uint8_t (*slots)[5], int nslots,
                                   const device_t *flash, const device_t *clock)
 {
-    uint8_t bus;
+    machine_at_ich2_t ich2 = { 0 };
+    uint8_t           bus;
 
     machine_at_common_init(model);
 
@@ -1394,9 +1387,9 @@ machine_at_ich2_common_init_flash(const machine_t *model, const device_t *mch, c
         pci_register_slot(0x02, PCI_CARD_VIDEO, 1, 0, 0, 0);
 
     device_add(mch);
-    ich2_sb = device_add(&ich2_device);
+    ich2.sb = device_add(&ich2_device);
     bus = pci_bridge_get_bus_index(device_add(&ich2_hub_bridge_device));
-    ich2_hub_bus = bus;
+    ich2.hub_bus = bus;
     for (int i = 0; i < nslots; i++)
         pci_register_bus_slot(bus, slots[i][0], PCI_CARD_NORMAL, slots[i][1], slots[i][2], slots[i][3], slots[i][4]);
 
@@ -1404,7 +1397,7 @@ machine_at_ich2_common_init_flash(const machine_t *model, const device_t *mch, c
        POST, a 25-byte SMBus block write, and stop if it does not answer. The
        board's own part when it is known (clock), else the ICS9250-08. */
     if ((mch == &i815ep_device) || (mch == &i815e_device))
-        ich2_clock = device_add(clock ? clock : ics9xxx_get(ICS9250_08));
+        ich2.clock = device_add(clock ? clock : ics9xxx_get(ICS9250_08));
     device_add(flash);
     /* The 845 takes 64 Mbit and larger SDRAM only (12-13 row bits, 4 banks:
        its BIOS stops at POST EEh on anything else): modules of 128 MB up,
@@ -1414,106 +1407,14 @@ machine_at_ich2_common_init_flash(const machine_t *model, const device_t *mch, c
         spd_register_ex(SPD_TYPE_SDRAM, 0x7, 128, 1024, 13);
     else
         spd_register_ex(SPD_TYPE_SDRAM, 0x7, 0, 512, 0);
+
+    return ich2;
 }
 
-static void
+machine_at_ich2_t
 machine_at_ich2_common_init(const machine_t *model, const device_t *mch, const uint8_t (*slots)[5], int nslots)
 {
-    machine_at_ich2_common_init_flash(model, mch, slots, nslots, &sst_flash_49lf002_device, NULL);
-}
-
-/* Beige: the ASUS P4B, Intel 845 (SDR) + ICH2, Socket 478. Its $PIR wires
-   the slots as the CUSL2-C's (devices 09h-0Dh on PIRQE-H, 0Eh on PIRQC/D/
-   A/B); device 08h on bus 2 (PIRQE, the CNR's LAN) is not fitted. Winbond
-   W83627HF Super I/O and the ASUS AS99127F hardware monitor, as the
-   CUSL2-C's; the ALC201A codec is stood in for by the ALC100 (the same
-   family; Realtek's drivers take both). The JEN jumper chooses the bus and
-   ratio from the DIP switches (the FWH's GPI[3:0]) or, JumperFree, from
-   Setup through the ICS950227 clock: AS99127F 84h bit 0, set in jumper
-   mode. JumperFree opens Setup once for a processor just fitted (AS99127F
-   82h bit 0 clear) and resets through CLKRST to apply what was chosen,
-   which the processor follows (cpu_bus_switch()). */
-static const device_config_t p4b_config[] = {
-    // clang-format off
-    {
-        .name        = "jumperfree",
-        .description = "JumperFree mode (JEN)",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-    // clang-format on
-};
-
-const device_t p4b_device = {
-    .name          = "ASUS P4B",
-    .internal_name = "p4b_device",
-    .flags         = 0,
-    .local         = 0,
-    .init          = NULL,
-    .close         = NULL,
-    .reset         = NULL,
-    .available     = NULL,
-    .speed_changed = NULL,
-    .force_redraw  = NULL,
-    .config        = p4b_config
-};
-
-int
-machine_at_p4b_init(const machine_t *model)
-{
-    static const uint8_t slots[6][5] = {
-        { 0x09, 6, 7, 8, 5 }, { 0x0a, 7, 8, 5, 6 }, { 0x0b, 8, 5, 6, 7 },
-        { 0x0c, 5, 6, 7, 8 }, { 0x0d, 6, 7, 8, 5 }, { 0x0e, 3, 4, 1, 2 }
-    };
-    int ret;
-
-    ret = bios_load_linear("roms/machines/p4b/p4b1013.004",
-                           0x000c0000, 262144, 0);
-
-    if (bios_only || !ret)
-        return ret;
-
-    machine_at_ich2_common_init(model, &i845_device, slots, 6);
-
-    {
-        /* The ICH2's I/O APIC, which the BIOS's MADT lists (ID 2): ISA IRQs
-           on 0-15, PIRQA-H on 16-23; the processor's local APIC with it. */
-        static const ioapic_legacy_irq_routing_t ich2_irq_routing = {
-            .irq_to_intin  = IOAPIC_LEGACY_IRQ_ROUTE_ISA,
-            .pirq_to_intin = IOAPIC_PIRQ_ROUTE_ICH2
-        };
-        void *ioapic = device_add(&ioapic_ich2_device);
-
-        ioapic_set_legacy_irq_routing(ioapic, &ich2_irq_routing);
-        /* Its BIOS steers SCI to IRQ 22 (ACPI_CNTL 16h), an input of this one. */
-        ich2_set_ioapic(ich2_sb, ioapic);
-    }
-
-    device_add_params(&w83977_device, (void *) (W83627HF | W83977_AMI | W83977_NO_NVR));
-    void *hwm = device_add(&as99127f_device);
-    lm78_set_cpu_vid(hwm);
-    machine_asus_jen(hwm, NULL, 0);
-    /* The CK-408 clock synthesizer at SMBus 69h: the BIOS reads it, sets its
-       byte count to 23 and writes all its bytes back at every POST; in
-       JumperFree mode it programs the CPU clock (M/N), which the processor
-       follows at its own multiplier. */
-    ics950227_set_bus_hook(device_add(&ics950227_device), cpu_bus_switch);
-    /* The two-digit POST code display the BIOS drives at SMBus 2Bh. */
-    device_add(&asus_postled_device);
-    /* The FWH's GPI[3:0] are the ratio switches: the boot block (F000:6E10)
-       takes the ICH2's FREQ_STRAP from them, inverted, through a table, and
-       when it differs writes it and resets through a routine that calls on
-       its ROM stack and returns into F000:0BD6, never reaching CF9h. With
-       all four low the table gives 1111b, FREQ_STRAP's own default, and the
-       boot block never resets (with GPI unanswered it wanted 0000b: every
-       warm boot after an OS restart stopped in the flash's ESCD block). */
-    sst_flash_set_fwh_gpi(0x10);
-
-    if (sound_card_current[0] == SOUND_INTERNAL)
-        device_add(machine_get_snd_device(machine));
-
-    return ret;
+    return machine_at_ich2_common_init_flash(model, mch, slots, nslots, &sst_flash_49lf002_device, NULL);
 }
 
 static void
@@ -1544,7 +1445,7 @@ machine_at_cusl2c_init(const machine_t *model)
         return ret;
 
     /* Its clock is an ICS94201 (board photos). */
-    machine_at_ich2_common_init_flash(model, &i815ep_device, slots, 6, &sst_flash_49lf004_device, &ics94201_device);
+    machine_at_ich2_t ich2 = machine_at_ich2_common_init_flash(model, &i815ep_device, slots, 6, &sst_flash_49lf004_device, &ics94201_device);
 
     device_add_params(&w83977_device, (void *) (W83627HF | W83977_AMI | W83977_NO_NVR));
     /* fans: Chassis, CPU, Power; temperatures: MB, JTPWR, CPU. The BIOS
@@ -1554,12 +1455,12 @@ machine_at_cusl2c_init(const machine_t *model)
     machine_asus_jen(hwm, NULL, 0);
     /* JumperFree, the processor follows the clock the BIOS programs. */
     if (machine_get_config_int("jumperfree")) {
-        ics94201_set_bus_hook(ich2_clock, cpu_bus_switch);
+        ics94201_set_bus_hook(ich2.clock, cpu_bus_switch);
         /* The AS99127F's 88h counter drives FS3-FS0, from 0 at power-on
            (the 66 MHz the board starts at JumperFree): the BIOS steps it to
            the setting whose ratio it wants (0, VCO / 6 for its 66-83 MHz)
            and programs the VCO for the chosen speed in bytes 14-15. */
-        lm78_as99127f_set_fs_hook(hwm, 0, cusl2c_fs, ich2_clock);
+        lm78_as99127f_set_fs_hook(hwm, 0, cusl2c_fs, ich2.clock);
     }
 
     if (sound_card_current[0] == SOUND_INTERNAL)
@@ -1615,108 +1516,6 @@ machine_at_6a815epq_init(const machine_t *model)
     machine_at_ich2_common_init(model, &i815ep_device, slots, 6);
 
     device_add_params(&w83977_device, (void *) (W83627HF | W83977_AMI | W83977_NO_NVR));
-
-    return ret;
-}
-
-/* Beige: the QDI P6I845/P2I (PlatiniX 2I), Intel 845 (SDR) + ICH2, Socket
-   478: Winbond W83627HF Super I/O with its hardware monitor, AD1881A codec,
-   the ICH2's LAN controller, an SB-Link header and one ISA slot behind an
-   ITE IT8888F PCI-to-ISA bridge (device 06h on the hub bridge's bus). The
-   BIOS clears the ICH2's HIDE_ISA, turns the bridge's subtractive decode on
-   and hides it again; it routes every DMA channel to PC/PCI (PCI_DMA_CFG
-   5455h), for the bridge and the header. It describes no I/O APIC. */
-static const device_config_t p6i845p2i_config[] = {
-    // clang-format off
-    {
-        .name           = "bios",
-        .description    = "BIOS Version",
-        .type           = CONFIG_BIOS,
-        .default_string = "p2i_v20",
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = {
-            {
-                .name          = "Award Modular BIOS v6.00PG - Revision V2.0SLCP",
-                .internal_name = "p2i_v20",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/p6i845p2i/P2i_v20.bin", "" }
-            },
-            {
-                .name          = "Award Modular BIOS v6.00PG - Revision V1.1SLCP",
-                .internal_name = "p2i_v11",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/p6i845p2i/P2i_v11.bin", "" }
-            },
-            { .files_no = 0 }
-        },
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-    // clang-format on
-};
-
-const device_t p6i845p2i_device = {
-    .name          = "QDI P6I845/P2I (PlatiniX 2I)",
-    .internal_name = "p6i845p2i",
-    .flags         = 0,
-    .local         = 0,
-    .init          = NULL,
-    .close         = NULL,
-    .reset         = NULL,
-    .available     = NULL,
-    .speed_changed = NULL,
-    .force_redraw  = NULL,
-    .config        = p6i845p2i_config
-};
-
-int
-machine_at_p6i845p2i_init(const machine_t *model)
-{
-    static const uint8_t slots[5][5] = {
-        { 0x09, 6, 7, 8, 5 }, { 0x0a, 7, 8, 5, 6 }, { 0x0b, 8, 5, 6, 7 },
-        { 0x0c, 5, 6, 7, 8 }, { 0x0d, 6, 7, 8, 5 }
-    };
-    int         ret = 0;
-    const char *fn;
-    void       *isa;
-
-    /* No ROMs available */
-    if (!device_available(model->device))
-        return ret;
-
-    device_context(model->device);
-    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
-    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
-    device_context_restore();
-
-    if (bios_only || !ret)
-        return ret;
-
-    machine_at_ich2_common_init(model, &i845_device, slots, 5);
-
-    pci_register_bus_slot(ich2_hub_bus, 0x06, PCI_CARD_BRIDGE, 0, 0, 0, 0);
-    isa = device_add(&it8888_device);
-    it8888_set_hidden_hook(isa, ich2_isa_bridge_hidden, ich2_sb);
-    it8888_set_subtractive_hook(isa, ich2_set_isa_subtractive, ich2_sb);
-
-    /* The ICH2's LAN controller: device 08h, INTA# on PIRQE. */
-    pci_register_bus_slot(ich2_hub_bus, 0x08, PCI_CARD_NETWORK, 5, 6, 7, 8);
-    if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
-        device_add(machine_get_net_device(machine));
-
-    /* Its hardware monitor is at the Super I/O's logical device Bh. */
-    device_add_params(&w83977_device, (void *) (W83627HF | W83977_AMI | W83977_NO_NVR));
-
-    if (sound_card_current[0] == SOUND_INTERNAL)
-        device_add(machine_get_snd_device(machine));
 
     return ret;
 }
@@ -1803,14 +1602,14 @@ machine_at_m6tsl_init(const machine_t *model)
         return ret;
 
     /* 512 KB: a 4 Mbit firmware hub. */
-    machine_at_ich2_common_init_flash(model, &i815e_device, slots, 6, &sst_flash_49lf004_device, NULL);
+    machine_at_ich2_t ich2 = machine_at_ich2_common_init_flash(model, &i815e_device, slots, 6, &sst_flash_49lf004_device, NULL);
 
     /* The 815E's internal graphics (the BIOS holds its video BIOS). */
     if (gfxcard[0] == VID_INTERNAL)
         device_add(machine_get_vid_device(machine));
 
     /* The ICH2's LAN controller: B2:D8, INTA# on PIRQE. */
-    pci_register_bus_slot(ich2_hub_bus, 0x08, PCI_CARD_NETWORK, 5, 6, 7, 8);
+    pci_register_bus_slot(ich2.hub_bus, 0x08, PCI_CARD_NETWORK, 5, 6, 7, 8);
     if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
         device_add(machine_get_net_device(machine));
 
@@ -2715,10 +2514,14 @@ machine_at_ms6321_init(const machine_t *model)
    intel_ich2.c's ich_device). The GMCH is device 0 and its graphics device 1
    (INTA# on PIRQA, as the BIOSes' $PIR has it); the ICH's LPC bridge and
    functions device 31, its hub interface to PCI bridge device 30, the PCI
-   slots behind it (bus 1). No AGP. The BIOS is in a 4 Mbit firmware hub. */
-static void
+   slots behind it (bus 1). No AGP. The board specifies its firmware hub
+   (flash) and Super I/O (sio, with sio_params), either of which may be NULL
+   for a board that fits its own after this; the Super I/O fitted is
+   returned. */
+void *
 machine_at_i810_common_init(const machine_t *model, const device_t *mch, const device_t *ich,
-                            const uint8_t (*slots)[5], int nslots)
+                            const uint8_t (*slots)[5], int nslots,
+                            const device_t *flash, const device_t *sio, void *sio_params)
 {
     const device_t *bridge = (ich == &ich0_device) ? &ich0_hub_bridge_device : &ich_hub_bridge_device;
     uint8_t         bus;
@@ -2737,7 +2540,8 @@ machine_at_i810_common_init(const machine_t *model, const device_t *mch, const d
     for (int i = 0; i < nslots; i++)
         pci_register_bus_slot(bus, slots[i][0], PCI_CARD_NORMAL, slots[i][1], slots[i][2], slots[i][3], slots[i][4]);
 
-    device_add(&sst_flash_49lf004_device);
+    if (flash)
+        device_add(flash);
     /* Two DIMMs of PC100 SDRAM, 16 and 64 Mbit parts: 256 MB a DIMM, 512 MB
        in all (290656 4.3.2). */
     spd_register_ex(SPD_TYPE_SDRAM, 0x3, 0, 256, 0);
@@ -2745,11 +2549,12 @@ machine_at_i810_common_init(const machine_t *model, const device_t *mch, const d
     if (gfxcard[0] == VID_INTERNAL)
         device_add(machine_get_vid_device(machine));
 
-    /* The W83627HF, its hardware monitor at its logical device Bh's base. */
-    device_add_params(&w83977_device, (void *) (W83627HF | W83977_AMI | W83977_NO_NVR));
+    void *sio_dev = sio ? device_add_params(sio, sio_params) : NULL;
 
     if (sound_card_current[0] == SOUND_INTERNAL)
         device_add(machine_get_snd_device(machine));
+
+    return sio_dev;
 }
 
 int
@@ -2769,7 +2574,11 @@ machine_at_ms6178_init(const machine_t *model)
     if (bios_only || !ret)
         return ret;
 
-    machine_at_i810_common_init(model, &i810dc_device, &ich_device, slots, 2);
+    /* A 4 Mbit firmware hub; the W83627HF, its hardware monitor at its
+       logical device Bh's base. */
+    machine_at_i810_common_init(model, &i810dc_device, &ich_device, slots, 2,
+                                &sst_flash_49lf004_device, &w83977_device,
+                                (void *) (W83627HF | W83977_AMI | W83977_NO_NVR));
 
     return ret;
 }
@@ -2850,7 +2659,11 @@ machine_at_3iwme_init(const machine_t *model)
     if (bios_only || !ret)
         return ret;
 
-    machine_at_i810_common_init(model, &i810e_device, &ich_device, slots, 3);
+    /* A 4 Mbit firmware hub; the W83627HF, its hardware monitor at its
+       logical device Bh's base. */
+    machine_at_i810_common_init(model, &i810e_device, &ich_device, slots, 3,
+                                &sst_flash_49lf004_device, &w83977_device,
+                                (void *) (W83627HF | W83977_AMI | W83977_NO_NVR));
 
     return ret;
 }
