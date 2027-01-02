@@ -72,4 +72,14 @@ if(BUILD_TESTING)
         ${PROJECT_BINARY_DIR}/src/include
     )
     add_test(NAME PC98.Epson COMMAND pc98_epson_tests)
+
+    add_executable(pc98_pci_tests
+        pc98_pci_test.c
+        ../../src/chipset/pc98_pci.c
+    )
+    target_include_directories(pc98_pci_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME PC98.PCI COMMAND pc98_pci_tests)
 endif()
