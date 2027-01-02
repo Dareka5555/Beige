@@ -22,6 +22,7 @@
 #include "cpu.h"
 #include <beige/device.h>
 #include <beige/chipset.h>
+#include <beige/fdd.h>
 #include <beige/io.h>
 #include <beige/m_pc98.h>
 #include <beige/machine.h>
@@ -65,6 +66,7 @@ struct nec_pc98_t {
     uint8_t       *ipl;
     uint8_t       *firmware_banks;
     rom_t          sound_bios;
+    rom_t          fdd_bios; /* F: the drive interface's */
     const uint8_t *ide_bios;
     uint8_t        ipl_bank;
     uint8_t        flash_bank;
@@ -695,8 +697,11 @@ pc98_simm_layout(nec_pc98_t *d)
          * with 063Dh bit 4 set, as it reads with nothing there, else 2 MiB
          * (F800:2AFE).  The rest, its layout and where it saves it, is the
          * BX4's. */
-        if (d->model == PC98_MODEL_BX2)
-            d->simm->fixed = 0x00400000u;
+        if (d->model == PC98_MODEL_BX2) {
+            d->simm->fixed    = 0x00400000u;
+            /* It looks for a row's wrap at 2, 4 and 16 MiB, not at 8. */
+            d->simm->max_bank = 0x00400000u;
+        }
     }
     base          = d->simm->fixed;
     left          = total - d->simm->fixed;
@@ -1310,6 +1315,7 @@ nec_pc98_close(void *priv)
     nec_pc98_t *d = (nec_pc98_t *) priv;
 
     rom_free(&d->sound_bios);
+    rom_free(&d->fdd_bios);
     free(d->ipl);
     free(d->firmware_banks);
     free(d->shadow_ram);
@@ -1447,6 +1453,16 @@ nec_pc98_init(const device_t *info)
             io_sethandler(0x0461, 1, window_bank_in, NULL, NULL, window_bank_out, NULL, NULL, d);
             io_sethandler(0x053d, 1, ram_bios_in, NULL, NULL, ram_bios_out, NULL, NULL, d);
         }
+    }
+    if (d->model == PC98_MODEL_F) {
+        /* The drives are one pair here: high-density ones are the external
+         * 1 MB unit's, others the built-in 640 KB ones. */
+        const int one_mb = fdd_is_hd(&drives[0]) || fdd_is_hd(&drives[1]);
+        uint8_t   rom[PC98_F_FDD_BIOS_SIZE];
+
+        if (pc98_f_fdd_bios_load(one_mb, rom))
+            rom_init_data(&d->fdd_bios, rom, one_mb ? 0x000d7000u : 0x000d6000u, sizeof(rom),
+                          sizeof(rom) - 1, MEM_MAPPING_EXTERNAL);
     }
     d->window_a_bank = 0x0au;
     io_sethandler(0x0463, 1, pc98_has(d->model, PC98_FEAT_BIOS_SHADOW) ? window_a_bank_in : NULL, NULL, NULL,

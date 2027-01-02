@@ -6,6 +6,7 @@
 #include <beige/pic.h>
 #include <beige/device.h>
 #include <beige/pc98_sasi.h>
+#include <beige/pc98_rom.h>
 
 pic_t pic;
 pic_t pic2;
@@ -17,3 +18,11 @@ uint8_t pc98_sasi_data_in(pc98_sasi_t *dev) { (void) dev; return 0xff; }
 uint8_t pc98_sasi_status_in(pc98_sasi_t *dev) { (void) dev; return 0xff; }
 void pc98_sasi_data_out(pc98_sasi_t *dev, uint8_t val) { (void) dev; (void) val; }
 void pc98_sasi_ctrl_out(pc98_sasi_t *dev, uint8_t val) { (void) dev; (void) val; }
+
+/* No settings file with a name of its own: the models tested here are older. */
+const char *
+pc98_model_name(pc98_model_t model)
+{
+    (void) model;
+    return NULL;
+}

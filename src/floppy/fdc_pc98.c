@@ -259,6 +259,11 @@ pc98_fdc_selected_bank(const pc98_fdc_t *d)
 {
     const unsigned dip = (d->dsw3 & 3u) << 2;
 
+    /* The F has two interfaces of their own and no BEh: its drives are either
+     * the built-in 640 KB ones or the external 1 MB unit's. */
+    if (d->model == PC98_MODEL_F)
+        return !!(d->fdc_mode & PC98_FDC_MODE_PE);
+
     if (dip & PC98_FDC_MODE_SW31)
         return !!(dip & PC98_FDC_MODE_SW32);
 
@@ -1276,6 +1281,8 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
             pc98_fdc_ctrl_write(d, port, val);
             return;
         case 0xbe:
+            if (d->model == PC98_MODEL_F)
+                return;
             {
                 pc98_fdc_trace(d, "mode  ", port, val);
                 /* D3:D2 are the SW3-2/SW3-1 DIP inputs and are read-only; only FDE
@@ -1403,6 +1410,8 @@ pc98_fdc_reset(void *priv)
     pc98_fdc_forget_results(d);
     pc98_fdc_apply_startup_density(d);
     d->fdc_mode          = 0;
+    if ((d->model == PC98_MODEL_F) && pc98_fdc_prefers_1mb(d->fdc))
+        d->fdc_mode = PC98_FDC_MODE_FDE | PC98_FDC_MODE_PE;
     d->fdc_3mode_dev_sel = 2;
     d->fdc_3mode_144[0]  = 0;
     d->fdc_3mode_144[1]  = 0;

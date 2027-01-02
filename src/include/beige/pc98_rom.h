@@ -157,6 +157,7 @@ pc98_has(pc98_model_t model, int feature)
 }
 
 #define PC98_IPL_WINDOW_SIZE 0x18000u
+#define PC98_F_FDD_BIOS_SIZE 0x1000u
 #define PC98_IPL_REGION_SIZE 0x30000u
 /* PC-H98S: the 96 KiB window is banked in two pieces, 64 KiB at F0000-FFFFF
  * and 32 KiB at E8000-EFFFF, picked from four 64 KiB halves of the two
@@ -168,6 +169,7 @@ pc98_has(pc98_model_t model, int feature)
 #define PC98_BX4_BANK_SIZE  0x8000u
 #define PC98_BX4_BANKS_SIZE (8u * PC98_BX4_BANK_SIZE)
 int      pc98_ipl_available_for_model(pc98_model_t model);
+extern int pc98_f_fdd_bios_load(int one_mb, uint8_t *dst);
 /* The internal name of a machine whose files are found by it, else NULL. */
 const char *pc98_model_name(pc98_model_t model);
 /* The caller owns the IPL and, for a banked image, the original banks. */

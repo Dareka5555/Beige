@@ -11678,7 +11678,7 @@ const machine_t machines[] = {
         .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_UART_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_IDE,
         .ram       = {
             .min  = 1024,
-            .max  = 65536,
+            .max  = 15360,
             .step = 1024
         },
         .nvrmask                  = 0,

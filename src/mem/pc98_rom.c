@@ -655,6 +655,34 @@ pc98_set_load(const pc98_set_t *set, uint8_t **banks)
     return ipl;
 }
 
+/* The F's BIOS has no code for disks: each drive interface brings a 4 KiB ROM,
+ * the built-in 640 KB one at D6000h (two chips, one on each byte lane) and the
+ * 1 MB one for external drives at D7000h. */
+int
+pc98_f_fdd_bios_load(int one_mb, uint8_t *dst)
+{
+    static const char *const files[3] = { "urf01-01.bin", "urf02-01.bin", "2hdif.rom" };
+    const pc98_set_t        *set      = pc98_set_of(PC98_MODEL_F);
+    char                     path[PC98_ROM_PATH_MAX];
+    uint8_t                 *chip;
+    int                      ok;
+
+    if (one_mb) {
+        pc98_set_path(set, files[2], path, sizeof(path));
+        return pc98_rom_read_exact(path, dst, PC98_F_FDD_BIOS_SIZE);
+    }
+    chip = malloc(0x4000u);
+    ok   = chip != NULL;
+    for (unsigned lane = 0; ok && (lane < 2); lane++) {
+        pc98_set_path(set, files[lane], path, sizeof(path));
+        ok = pc98_rom_read_exact(path, chip, 0x4000u);
+        for (size_t i = 0; ok && (i < PC98_F_FDD_BIOS_SIZE / 2); i++)
+            dst[2 * i + lane] = chip[i];
+    }
+    free(chip);
+    return ok;
+}
+
 int
 pc98_bx4_banks_available(void)
 {
