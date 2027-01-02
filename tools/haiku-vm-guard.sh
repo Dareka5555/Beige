@@ -5,11 +5,14 @@
 #   haiku-vm-guard.sh build <build tree> <last build number or -> <command...>
 #   haiku-vm-guard.sh package <output folder> <command...>
 #
-# beta6 has two faults that nothing reports to the build (both seen 2026-12-22):
+# beta6 has three faults that are not the build's (the first two, seen 2026-12-22,
+# are reported by nothing):
 #  - it loses pages of a file being written (zeros in a program, blank icons).
 #    Only the kernel says so, in the syslog: what was written is made again.
 #  - a compiler can lock up while writing its output and never end, with the
 #    processor idle. It is killed and the build goes on.
+#  - a write can fail with "Interrupted system call", and ninja stops (seen
+#    2027-01-02). The build goes on from there.
 set -u
 mode=$1 dir=$2; shift 2
 lost() { cat /var/log/syslog.old /var/log/syslog 2>/dev/null | grep -c 'returned error .Device/File/Resource busy'; }
@@ -47,7 +50,7 @@ for try in 1 2 3 4 5 6 7 8; do
     # Before each try: a try that linked has counted one up.
     [ "$number" = - ] || echo "$number" > .build-number
     watch & watcher=$!
-    "$@"; rc=$?
+    "$@" 2>&1 | tee "$dir/.build-output"; rc=${PIPESTATUS[0]}
     kill $watcher 2>/dev/null; wait $watcher 2>/dev/null
     sync
     if [ "$(lost)" != "$before" ]; then
@@ -56,7 +59,9 @@ for try in 1 2 3 4 5 6 7 8; do
         continue
     fi
     [ $rc = 0 ] && exit 0
-    [ -f "$hung" ] || exit 1
+    [ -f "$hung" ] && continue
+    grep -q 'Interrupted system call' "$dir/.build-output" || exit 1
+    echo "==> Haiku interrupted a write: going on with the build"
 done
 echo "haiku-vm-guard: Haiku kept losing data or hanging; restart the VM" >&2
 exit 1
