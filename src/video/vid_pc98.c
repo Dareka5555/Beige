@@ -1732,8 +1732,14 @@ pc98_init(const device_t *info)
      * BX4 with 18F2h index 17h bit 0 (pc98_bx4_xe10.c). */
     if (pc98_backup_ram_file(d->core.model)) {
         FILE *f = nvr_fopen((char *) pc98_backup_ram_file(d->core.model), "rb");
-        if (!f || fread(d->backup_ram, 1, sizeof(d->backup_ram), f) != sizeof(d->backup_ram))
+        if (!f || fread(d->backup_ram, 1, sizeof(d->backup_ram), f) != sizeof(d->backup_ram)) {
             memset(d->backup_ram, 0xff, sizeof(d->backup_ram));
+            /* The PC-9821Ra's BIOS keeps the record of its last fault in cell
+             * 5613h, reports it at the next start when its first line isn't
+             * 0, and never clears it on its own: a new machine has none. */
+            if (pc98_has(d->core.model, PC98_FEAT_PCI))
+                memset(&d->backup_ram[0x13 * 32], 0x00, 32);
+        }
         if (f)
             fclose(f);
         d->core.backup_ram = d->backup_ram;
@@ -1853,7 +1859,7 @@ pc98_init(const device_t *info)
         device_get_config_int("onboard_gd5430"))
         device_add(&pc98_gd5430_onboard_device);
 
-    if (d->core.model == PC98_MODEL_XA16) {
+    if (pc98_has(d->core.model, PC98_FEAT_PCI)) {
         d->pci_gpu = device_add(&tgui9680_pc98_device);
         if (d->pci_gpu)
             tgui_pc98_select_output(d->pci_gpu, 0);
@@ -2113,6 +2119,8 @@ PC98_VIDEO_DEVICE(pc386m, PC98_MODEL_386M, "Epson PC-386M dual GDC + GRCG/EGC", 
 PC98_VIDEO_DEVICE(pc9801_1982, PC98_MODEL_9801, "NEC PC-9801 dual GDC", pc98_video_config);
 PC98_VIDEO_DEVICE(pc9821ce2, PC98_MODEL_CE2, "NEC PC-9821Ce2 dual GDC + GRCG/EGC/PEGC", NULL);
 PC98_VIDEO_DEVICE(pc9821xa16, PC98_MODEL_XA16, "NEC PC-9821Xa16 dual GDC + GRCG/EGC/PEGC", NULL);
+PC98_VIDEO_DEVICE(pc9821ra266, PC98_MODEL_RA266, "NEC PC-9821Ra266 dual GDC + GRCG/EGC/PEGC", NULL);
+PC98_VIDEO_DEVICE(pc9821ra333, PC98_MODEL_RA333, "NEC PC-9821Ra333 dual GDC + GRCG/EGC/PEGC", NULL);
 
 /* The DA is VX-class video: dual GDC, GRCG and EGC, 640x400.  What differs
  * is the firmware: 256 KiB in two EPROMs and a software-DIP setup menu. */

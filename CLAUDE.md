@@ -4992,6 +4992,13 @@ v1aud-dos`, F8 ->
   (7); slots at 11 and 12. Its ROM windows are `MEM_MAPPING_ROM_WS` without ROMCS, or they vanish at the first PAM write. The on-board Trident 9680 (device 8) has no BIOS
   and shows only with 0FACh bit 1 set; its A0000h window stays off, as that is the PC-98's text memory.
   The BX2, Ce2, BX4, Xe10 and Xa16 have two IDE banks (0432h): given one, their BIOSes find each disk twice.
+- PC-98: PC-9821Ra266 and Ra333 (2027-01-02, branch `pc98-ra`; same report): the Xa16's PCI (`pc98_pci.c`) on the 440FX, Slot 1, with three PCI slots
+  (11-13). Device IDs 1033:002C rev 1 and 1033:0009 rev 3 are from a real Ra333. What their BIOSes needed:
+  - **The P6's L2 cache commands** (`src/cpu/p6_l2.c`, MSRs 116h-11Bh): the BIOS writes lines, reads them back and finds the size from where they
+    wrap, else `CACHE ERROR`. All P6 processors have them, so PC BIOSes use them too (the Gigabyte 6GXU got through POST only with them). Only the last 8
+    lines written are kept, and the others read 0. The Covington now sets bit 23 of 11Eh (no L2), and the Mendocino gives an L2 latency in 17h.
+  - **Port 00A5h reads back** on the PCI models, like 00A1h, and a new CG backup RAM has an empty fault record (cell 5613h), or the first start reports a fault.
+  - **32-bit data port**: `ide_pc9821ra_device`. Both halves of a dword at 0640h are data; on the other models io.c still splits it into 0640h and 0642h.
 
 ## Layout and the staged rig
 The workspace is the folder this repository is checked out in (as `Github\`). Paths in this file such as `Reports\...`,

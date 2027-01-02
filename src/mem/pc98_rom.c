@@ -523,7 +523,9 @@ static const pc98_set_t pc98_sets[] = {
       { "ruq1f-06.bin", "ruq4h-06.bin", "ruq1g-06.bin", "ruq4g-06.bin", "ruq2d-06.bin", "ruq4b-06.bin",
         "ruq2e-06.bin", "ruq4d-06.bin", "ruq2f-06.bin", "ruq4e-06.bin", "ruq2g-06.bin", "ruq4f-06.bin" } },
     { PC98_MODEL_CE2, PC98_SET_THREE, "pc9821ce2", { "itf_ce2.rom", "bios_ce2.rom", "d8000.rom" } },
-    { PC98_MODEL_XA16, PC98_SET_REVERSED, "pc9821xa16", { "g8yewa_a1_wsg8b01.bin" } }
+    { PC98_MODEL_XA16, PC98_SET_REVERSED, "pc9821xa16", { "g8yewa_a1_wsg8b01.bin" } },
+    { PC98_MODEL_RA266, PC98_SET_REVERSED, "pc9821ra266", { "g8ykkw.bin" } },
+    { PC98_MODEL_RA333, PC98_SET_REVERSED, "pc9821ra333", { "g8ykkw.bin" } }
 };
 
 static const pc98_set_t *

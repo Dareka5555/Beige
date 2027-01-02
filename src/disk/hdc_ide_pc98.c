@@ -161,6 +161,7 @@ pc98_ide_log(const char *fmt, ...)
 /* device_t.local */
 #define PC98_IDE_DUAL_BANK      0x01u /* 0430h-0435h decoded, two banks */
 #define PC98_IDE_EMPTY_FF       0x02u /* a bank with no drive reads FFh */
+#define PC98_IDE_DATA_32        0x10u /* 0640h takes dwords, both halves of them data */
 #define PC98_IDE_256B_MODE      0x04u /* IDE BIOS supports 256-byte sector mode (SW1-7) */
 #define PC98_IDE_BIOS_DUAL_BANK 0x08u /* IDE BIOS addresses bank 1 (BX4/Xe10) */
 
@@ -168,6 +169,7 @@ typedef struct pc98_ide_t {
     void         *boards[PC98_IDE_MAX_BANKS]; /* [1] only on the dual-bank interface */
     uint8_t       banks;                      /* 1 or 2 */
     uint8_t       empty_ff;                   /* PC98_IDE_EMPTY_FF */
+    uint8_t       data_32;                    /* PC98_IDE_DATA_32 */
     uint8_t       bank;                       /* 0432h: the bank the task file addresses */
     uint8_t       bank_reg;                   /* 0432h as written (bits 6-4 and 0) */
     uint8_t       bank_irq;                   /* 0430h bit 0: the bank that last interrupted */
@@ -305,7 +307,8 @@ pc98_ide_gate_outb(UNUSED(uint16_t port), uint8_t val, void *priv)
 }
 
 /* The task file sits on the even ports 0640h..064Eh, register n at 0640h + 2n,
-   on a 16-bit bus. Only the data port (0640h) takes 16-bit accesses; a dword
+   on a 16-bit bus. Only the data port (0640h) takes 16-bit accesses; but for the
+   PC-9821Ra (PC98_IDE_DATA_32), a dword
    access is split by io.c into words at 0640h and 0642h, the same as
    ide_readl()/ide_writel() do for a board without bit32. */
 static uint8_t
@@ -353,6 +356,26 @@ pc98_ide_tf_outw(uint16_t port, uint16_t val, void *priv)
         ide_writew(PC98_IDE_REG_DATA, val, PC98_IDE_BOARD(dev));
     else
         ide_writeb(reg, (uint8_t) (val & 0xffu), PC98_IDE_BOARD(dev));
+}
+
+/* The PC-9821Ra's IDE BIOS moves its sectors with INSD and OUTSD at 0640h:
+   both words are the data port's, and 0642h is not touched. */
+static uint32_t
+pc98_ide_tf_inl(uint16_t port, void *priv)
+{
+    const int      data = PC98_IDE_TF_REG(port) == PC98_IDE_REG_DATA;
+    const uint32_t low  = pc98_ide_tf_inw(port, priv);
+
+    return low | ((uint32_t) pc98_ide_tf_inw(data ? port : (uint16_t) (port + 2), priv) << 16);
+}
+
+static void
+pc98_ide_tf_outl(uint16_t port, uint32_t val, void *priv)
+{
+    const int data = PC98_IDE_TF_REG(port) == PC98_IDE_REG_DATA;
+
+    pc98_ide_tf_outw(port, (uint16_t) val, priv);
+    pc98_ide_tf_outw(data ? port : (uint16_t) (port + 2), (uint16_t) (val >> 16), priv);
 }
 
 static uint8_t
@@ -515,12 +538,12 @@ pc98_ide_handlers(pc98_ide_t *dev, int set)
 {
     if (set)
         io_sethandler_interleaved(PC98_IDE_PORT_TF, PC98_IDE_TF_SPAN,
-                                  pc98_ide_tf_inb, pc98_ide_tf_inw, NULL,
-                                  pc98_ide_tf_outb, pc98_ide_tf_outw, NULL, dev);
+                                  pc98_ide_tf_inb, pc98_ide_tf_inw, dev->data_32 ? pc98_ide_tf_inl : NULL,
+                                  pc98_ide_tf_outb, pc98_ide_tf_outw, dev->data_32 ? pc98_ide_tf_outl : NULL, dev);
     else
         io_removehandler_interleaved(PC98_IDE_PORT_TF, PC98_IDE_TF_SPAN,
-                                     pc98_ide_tf_inb, pc98_ide_tf_inw, NULL,
-                                     pc98_ide_tf_outb, pc98_ide_tf_outw, NULL, dev);
+                                     pc98_ide_tf_inb, pc98_ide_tf_inw, dev->data_32 ? pc98_ide_tf_inl : NULL,
+                                     pc98_ide_tf_outb, pc98_ide_tf_outw, dev->data_32 ? pc98_ide_tf_outl : NULL, dev);
     io_handler(set, PC98_IDE_PORT_ALT, 1,
                pc98_ide_alt_inb, NULL, NULL,
                pc98_ide_devctl_outb, NULL, NULL, dev);
@@ -636,6 +659,7 @@ pc98_ide_init(const device_t *info)
 
     dev->banks    = (info->local & PC98_IDE_DUAL_BANK) ? PC98_IDE_MAX_BANKS : 1;
     dev->empty_ff = (uint8_t) (info->local & PC98_IDE_EMPTY_FF);
+    dev->data_32  = (uint8_t) (info->local & PC98_IDE_DATA_32);
     for (unsigned b = 0; b < dev->banks; b++) {
         dev->boards[b] = ide_pc98_init((int) b, ide_flags);
         if (!dev->boards[b]) {
@@ -711,6 +735,24 @@ const device_t ide_pc9801bx4_device = {
     .force_redraw  = NULL,
     .config        = NULL,
     .short_name    = "PC-9801BX4 IDE",
+    .ide_boards    = ide_boards_pri_sec,
+    .ide_channels  = pc98_ide_channels
+};
+
+/* PC-9821Ra266 / Ra333: the same, with a 32-bit data port. */
+const device_t ide_pc9821ra_device = {
+    .name          = "NEC PC-9821Ra Onboard IDE",
+    .internal_name = "ide_pc9821ra",
+    .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
+    .local         = PC98_IDE_DUAL_BANK | PC98_IDE_BIOS_DUAL_BANK | PC98_IDE_DATA_32,
+    .init          = pc98_ide_init,
+    .close         = pc98_ide_close,
+    .reset         = pc98_ide_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL,
+    .short_name    = "PC-9821Ra IDE",
     .ide_boards    = ide_boards_pri_sec,
     .ide_channels  = pc98_ide_channels
 };

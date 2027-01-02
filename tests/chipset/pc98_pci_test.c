@@ -103,6 +103,15 @@ main(void)
     CHECK(routing[0] == PCI_IRQ_DISABLED && routing[1] == PCI_IRQ_DISABLED && conf(0, 0, 0x50) == 0);
 
     pc98_pci_device.close(dev);
+
+    /* The PC-9821Ra's, as a real PC-9821Ra333 identifies them. */
+    card_count = 0;
+    dev        = pc98_pci_ra_device.init(&pc98_pci_ra_device);
+    CHECK(dev != NULL && card_count == 2);
+    CHECK(conf(0, 0, 0x00) == 0x002c1033 && conf(0, 0, 0x08) == 0x06800001);
+    CHECK(conf(1, 0, 0x00) == 0x00091033 && conf(1, 0, 0x08) == 0x03800003);
+    pc98_pci_ra_device.close(dev);
+
     printf("PC-98 PCI: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

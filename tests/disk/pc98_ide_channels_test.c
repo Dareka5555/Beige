@@ -19,14 +19,19 @@ cdrom_t     cdrom[CDROM_NUM];
 /* Minimal stubs for symbols referenced by hdc_ide_pc98.c. */
 uint32_t ide_boards_primary(const device_t *dev) { (void) dev; return 1u << 0; }
 uint32_t ide_boards_pri_sec(const device_t *dev) { (void) dev; return (1u << 0) | (1u << 1); }
-void    *ide_pc98_init(int board, uint32_t flags) { (void) board; (void) flags; return NULL; }
+static int       has_board;
+static uint16_t  data_words[4];
+static unsigned  data_count, other_writes;
+static uint32_t (*tf_inl)(uint16_t, void *);
+static void     (*tf_outl)(uint16_t, uint32_t, void *);
+void    *ide_pc98_init(int board, uint32_t flags) { (void) board; (void) flags; return has_board ? &has_board : NULL; }
 void     ide_pc98_reset(int board) { (void) board; }
 void     ide_pc98_close(int board) { (void) board; }
 void     ide_board_set_intrq_callback(int board, void (*cb)(int, void *), void *priv) { (void) board; (void) cb; (void) priv; }
 uint8_t  ide_readb(uint16_t addr, void *priv) { (void) addr; (void) priv; return 0xff; }
-uint16_t ide_readw(uint16_t addr, void *priv) { (void) addr; (void) priv; return 0xffff; }
-void     ide_writeb(uint16_t addr, uint8_t val, void *priv) { (void) addr; (void) val; (void) priv; }
-void     ide_writew(uint16_t addr, uint16_t val, void *priv) { (void) addr; (void) val; (void) priv; }
+uint16_t ide_readw(uint16_t addr, void *priv) { (void) priv; return addr ? 0xffff : data_words[data_count++ & 3]; }
+void     ide_writeb(uint16_t addr, uint8_t val, void *priv) { (void) addr; (void) val; (void) priv; other_writes++; }
+void     ide_writew(uint16_t addr, uint16_t val, void *priv) { (void) addr; (void) priv; data_words[data_count++ & 3] = val; }
 uint8_t  ide_read_alt_status(uint16_t addr, void *priv) { (void) addr; (void) priv; return 0xff; }
 void     ide_write_devctl(uint16_t addr, uint8_t val, void *priv) { (void) addr; (void) val; (void) priv; }
 void     io_handler(uint8_t set, uint16_t base, uint16_t size,
@@ -44,8 +49,9 @@ void     io_sethandler_interleaved(uint16_t base, uint16_t size,
                                    void *priv)
 {
     (void) base; (void) size;
-    (void) inb; (void) inw; (void) inl;
-    (void) outb; (void) outw; (void) outl; (void) priv;
+    (void) inb; (void) inw; (void) outb; (void) outw; (void) priv;
+    tf_inl  = inl;
+    tf_outl = outl;
 }
 void     io_removehandler_interleaved(uint16_t base, uint16_t size,
                                       uint8_t (*inb)(uint16_t, void *), uint16_t (*inw)(uint16_t, void *), uint32_t (*inl)(uint16_t, void *),
@@ -100,6 +106,23 @@ main(void)
     CHECK(ide_pc9821an_device.ide_channels != NULL);
     CHECK(ide_pc9821an_device.ide_boards(&ide_pc9821an_device) == ((1u << 0) | (1u << 1)));
     CHECK(ide_pc9821an_device.ide_channels(&ide_pc9821an_device) == (1u << 0));
+
+    /* Only the Ra takes dwords: both halves go through the data port. */
+    has_board = 1;
+    void *dev = ide_pc9801bx4_device.init(&ide_pc9801bx4_device);
+    CHECK(dev != NULL && tf_inl == NULL && tf_outl == NULL);
+    ide_pc9801bx4_device.close(dev);
+    CHECK(ide_pc9821ra_device.ide_channels(&ide_pc9821ra_device) == ((1u << 0) | (1u << 2)));
+    dev = ide_pc9821ra_device.init(&ide_pc9821ra_device);
+    CHECK(dev != NULL && tf_inl != NULL && tf_outl != NULL);
+    tf_outl(0x0640, 0x22221111, dev);
+    tf_outl(0x0640, 0x44443333, dev);
+    CHECK(data_count == 4 && other_writes == 0);
+    CHECK(data_words[0] == 0x1111 && data_words[1] == 0x2222 && data_words[2] == 0x3333 && data_words[3] == 0x4444);
+    CHECK(tf_inl(0x0640, dev) == 0x22221111 && tf_inl(0x0640, dev) == 0x44443333);
+    tf_outl(0x0644, 0x00020001, dev); /* elsewhere, two registers */
+    CHECK(other_writes == 2);
+    ide_pc9821ra_device.close(dev);
 
     printf("Passed %u checks.\n", checks);
     return 0;
