@@ -20,16 +20,21 @@
  *
  *          0C07h, every value the two BIOSes write:
  *            E6h  the window reads the ROM and writes the RAM
- *            A6h  reads the ROM; written before going back to POST
  *            2Ah  reads the RAM, which is write-protected: each word copied
  *                 is compared this way, and the machine runs like this
- *            6Ah  reads and writes the RAM
+ *            6Ah  written by POST before the test of this RAM, when it still
+ *                 runs from the ROM, and before the copy below
+ *            A6h  after E6h, POST copies the ROM to the RAM with it; the
+ *                 PC-386M's setup program, which has itself copied to the
+ *                 RAM at E8000h and is started with 2Ah, writes it first
+ *                 and runs on
  *            B7h  around a test of RAM at C0000h-C7FFFh (ERR:PA without it)
  *            3Bh  after that test: as 2Ah
- *          So bit 3 shows the RAM and bit 6 lets it be written.  D8h and 4Dh
- *          also reach this port, from a display mode change that means 0C06h;
- *          bits 1 and 5, set in all the values above, are not both set in them,
- *          and they are ignored.
+ *          So bits 7 and 6 choose the ROM when both are set and the RAM when
+ *          both are clear, and change nothing otherwise.  D8h and 4Dh also
+ *          reach this port, from a display mode change that means 0C06h; bits
+ *          1 and 5, set in all the values above, are not both set in them, and
+ *          they are ignored.
  *
  *          The PC-386M also copies a routine to D0000h while bit 6 is set,
  *          compares it (ERR:VR if it differs) and runs it there, through
@@ -52,14 +57,14 @@
 #include <beige/pc98_rom.h>
 #include <beige/plat_unused.h>
 
-#define EPSON_SHADOW_READ  0x08
-#define EPSON_SHADOW_WRITE 0x40
+#define EPSON_SHADOW_ROM 0xc0 /* both set: the ROM; both clear: the RAM */
+#define EPSON_SHADOW_D0  0x40 /* shows the RAM at D0000h */
 
 typedef struct pc98_epson_t {
     const uint8_t *ipl;
     uint8_t        upper_ram;
     uint8_t        bank;   /* 043Dh */
-    uint8_t        shadow; /* 0C07h */
+    uint8_t        shadow; /* the window reads the RAM */
     uint8_t        ram[PC98_IPL_WINDOW_SIZE];
     uint8_t        c0000[0x8000];
     uint8_t        d0000[0x1000];
@@ -76,7 +81,7 @@ epson_rb(uint32_t addr, void *priv)
 
     if (off >= PC98_IPL_WINDOW_SIZE)
         return 0xff;
-    return (d->shadow & EPSON_SHADOW_READ) ? d->ram[off] : d->ipl[d->bank * PC98_IPL_WINDOW_SIZE + off];
+    return d->shadow ? d->ram[off] : d->ipl[d->bank * PC98_IPL_WINDOW_SIZE + off];
 }
 
 static uint16_t
@@ -97,7 +102,7 @@ epson_wb(uint32_t addr, uint8_t val, void *priv)
     pc98_epson_t  *d   = (pc98_epson_t *) priv;
     const uint32_t off = pc98_ipl_window_offset(addr);
 
-    if ((d->shadow & EPSON_SHADOW_WRITE) && (off < PC98_IPL_WINDOW_SIZE))
+    if (!d->shadow && (off < PC98_IPL_WINDOW_SIZE))
         d->ram[off] = val;
 }
 
@@ -175,10 +180,13 @@ epson_shadow_out(UNUSED(uint16_t port), uint8_t val, void *priv)
 
     if ((val & 0x22) != 0x22)
         return;
-    d->shadow = val;
+    if (!(val & EPSON_SHADOW_ROM))
+        d->shadow = 1;
+    else if ((val & EPSON_SHADOW_ROM) == EPSON_SHADOW_ROM)
+        d->shadow = 0;
     if (d->upper_ram) {
         epson_show(&d->c0000_map, (val & 0x90) == 0x90);
-        if (val & EPSON_SHADOW_WRITE)
+        if (val & EPSON_SHADOW_D0)
             epson_show(&d->d0000_map, 1);
         else if (val & 0x80)
             epson_show(&d->d0000_map, 0);
@@ -220,7 +228,7 @@ pc98_epson_reset(void *priv)
     pc98_epson_t *d = (pc98_epson_t *) priv;
 
     d->bank   = 0;
-    d->shadow = 0xa6;
+    d->shadow = 0;
     if (d->upper_ram) {
         mem_mapping_disable(&d->c0000_map);
         mem_mapping_disable(&d->d0000_map);

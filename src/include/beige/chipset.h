@@ -462,7 +462,6 @@ extern const device_t vl82c486_device;
 extern const device_t vl82c59x_device;
 extern const device_t vl82c59x_compaq_device;
 extern const device_t vl82c59x_wildcat_device;
-extern const device_t vl82c59x_wildcat_pc98_device;
 extern const device_t vl82c59x_wildcat_compaq_device;
 extern const device_t vlsi_scamp_device;
 

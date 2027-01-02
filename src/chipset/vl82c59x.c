@@ -68,7 +68,6 @@ typedef struct vl82c59x_t {
     uint8_t    sb_slot;
     uint8_t    type;
     uint8_t    is_compaq;
-    uint8_t    is_pc98;
 
     uint8_t    pci_conf[256];
     uint8_t    pci_conf_sb[256];
@@ -523,9 +522,7 @@ vl82c59x_reset(void *priv)
      * 7.5MHz on 90MHz (60MHz bus) systems and 8.25MHz on 100MHz (66MHz bus)
      * systems.
      */
-    if (dev->is_pc98)
-        ; /* the C-bus has a clock of its own */
-    else if (cpu_busspeed > 50000000)
+    if (cpu_busspeed > 50000000)
         cpu_set_isa_pci_div(4);
     else
         cpu_set_isa_pci_div(3);
@@ -612,8 +609,7 @@ vl82c59x_init(UNUSED(const device_t *info))
 
     dev->type = (info->local & 0x0f);
 
-    dev->is_compaq = (info->local >> 4) & 1;
-    dev->is_pc98   = (info->local >> 5) & 1;
+    dev->is_compaq = (info->local >> 4);
 
     dev->log = log_open("VL82c59x");
 
@@ -621,14 +617,12 @@ vl82c59x_init(UNUSED(const device_t *info))
     pci_add_card(PCI_ADD_NORTHBRIDGE, vl82c59x_read, vl82c59x_write, dev, &dev->nb_slot);
 
     /* VL82c593 (Southbridge) */
-    if (!dev->is_pc98) {
-        pci_add_card(PCI_ADD_SOUTHBRIDGE, vl82c59x_sb_read, vl82c59x_sb_write, dev, &dev->sb_slot);
+    pci_add_card(PCI_ADD_SOUTHBRIDGE, vl82c59x_sb_read, vl82c59x_sb_write, dev, &dev->sb_slot);
 
-        dev->port_92 = device_add(&port_92_device);
+    dev->port_92 = device_add(&port_92_device);
 
-        /* NVR */
-        dev->nvr = device_add_params(&nvr_at_device, (void *) (uintptr_t) NVR_AT);
-    }
+    /* NVR */
+    dev->nvr = device_add_params(&nvr_at_device, (void *) (uintptr_t) NVR_AT);
 
     dev->smram[0] = smram_add();
     dev->smram[1] = smram_add();
@@ -673,21 +667,6 @@ const device_t vl82c59x_wildcat_device = {
     .internal_name = "vl82c59x_wildcat",
     .flags         = DEVICE_PCI,
     .local         = 1,
-    .init          = vl82c59x_init,
-    .close         = vl82c59x_close,
-    .reset         = vl82c59x_reset,
-    .available     = NULL,
-    .speed_changed = NULL,
-    .force_redraw  = NULL,
-    .config        = NULL
-};
-
-/* A PC-98's: the host bridge alone, with NEC's own bridge to the C-bus. */
-const device_t vl82c59x_wildcat_pc98_device = {
-    .name          = "VLSI VL82c59x (Wildcat), NEC PC-98",
-    .internal_name = "vl82c59x_wildcat_pc98",
-    .flags         = DEVICE_PCI,
-    .local         = 0x21,
     .init          = vl82c59x_init,
     .close         = vl82c59x_close,
     .reset         = vl82c59x_reset,

@@ -1471,9 +1471,13 @@ nec_pc98_init(const device_t *info)
 
     const uint32_t ipl_base = d->h98s ? 0x000f0000u : 0x000e8000u;
     const uint32_t ipl_size = d->h98s ? 0x00010000u : PC98_IPL_WINDOW_SIZE;
+    /* A PCI chipset shows its shadow RAM here or selects the ROM (ROMCS#). */
+    const uint32_t ipl_cs = pc98_has(d->model, PC98_FEAT_PCI) ? MEM_MAPPING_ROMCS : 0u;
     mem_mapping_add(&d->ipl_low_map, ipl_base, ipl_size,
                     ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
-                    NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+                    NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM | ipl_cs, d);
+    if (ipl_cs)
+        mem_set_mem_state_both(ipl_base, ipl_size, MEM_READ_ROMCS | MEM_WRITE_ROMCS);
     mem_mapping_add(&d->ipl_high_map, 0x00fe8000, PC98_IPL_WINDOW_SIZE,
                     ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);

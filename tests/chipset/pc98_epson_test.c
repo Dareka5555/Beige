@@ -206,13 +206,19 @@ test_shadow(int upper)
     out(0x43d, 2);
     CHECK(peek(0xf8000) == rom_word(0, 0xf8000));
     out(0x43d, 0);
-    /* 6Ah: read and write; A6h: back to the ROM, the RAM kept. */
+    /* 6Ah and A6h leave it as it was, the RAM or the ROM. */
     out(0xc07, 0x6a);
-    poke(0xe8000, 0x1234);
-    CHECK(peek(0xe8000) == 0x1234);
+    CHECK(peek(0xffff4) == 0xfd00);
     out(0xc07, 0xa6);
     poke(0xe8000, 0x5678);
-    CHECK(peek(0xe8000) == rom_word(0, 0xe8000));
+    CHECK(peek(0xffff4) == 0xfd00 && peek(0xe8000) == rom_word(0, 0xe8000));
+    out(0xc07, 0xe6);
+    for (int i = 0; i < 2; i++) {
+        out(0xc07, i ? 0xa6 : 0x6a);
+        CHECK(peek(0xffff4) == rom_word(0, 0xffff4));
+        poke(0xe8000, i ? 0x1234 : 0x5678);
+        CHECK(peek(0xe8000) == rom_word(0, 0xe8000));
+    }
     out(0xc07, 0x2a);
     CHECK(peek(0xe8000) == 0x1234);
     /* A display mode change writes these here as well. */

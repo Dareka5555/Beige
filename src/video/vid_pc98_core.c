@@ -195,6 +195,10 @@ pc98_video_in8(pc98_video_t *v, uint16_t port)
             return upd7220_read(&v->graph_gdc, 0);
         case 0x00a2:
             return upd7220_read(&v->graph_gdc, 1);
+        /* The PC-9821Xa16's ITF reads back which of two copies of its settings
+         * it was checking; on the others it isn't known to be readable. */
+        case 0x00a1:
+            return pc98_has(v->model, PC98_FEAT_PCI) ? (uint8_t) v->font_addr : 0xffu;
         case 0x00a4:
             return v->display_page & 1;
         case 0x00a6:

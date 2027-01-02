@@ -42,7 +42,7 @@
 /* Switch register read back at 94h / CCh. */
 #define PC98_FDC_SW_FIXED 0x40u /* D6 reads as 1 on both interfaces */
 #define PC98_FDC_SW_640   0x20u /* D5 reads as 1 on the 640KB interface */
-#define PC98_FDC_SW_RDY   0x10u /* 640KB interface only: drive ready */
+#define PC98_FDC_SW_RDY   0x10u /* 640KB interface, on the PC-386M both: drive ready */
 #define PC98_FDC_SW_TYP1  0x08u /* FDD #3,#4 type: 1 = 1MB/640KB dual */
 #define PC98_FDC_SW_TYP0  0x04u /* FDD #1,#2 type: 1 = 1MB/640KB dual */
 
@@ -328,8 +328,11 @@ pc98_fdc_switch_value(pc98_fdc_t *d, int port_640)
 {
     uint8_t v = PC98_FDC_SW_FIXED | PC98_FDC_SW_TYP0;
 
-    if (port_640) {
+    if (port_640)
         v |= PC98_FDC_SW_640;
+    /* The PC-386M's BIOS waits for READY in the register of whichever
+     * interface it uses, up to a second before each check of a drive. */
+    if (port_640 || pc98_has(d->model, PC98_FEAT_EPSON_386)) {
         if (d->fdc) {
             const int drive = real_drive(d->fdc, d->fdc->drive);
             if (drive < (pc98_board(d->model) == PC98_MODEL_VX ? 4 : 2) && fdd_is_ready(d->fdc->fdd[drive]))

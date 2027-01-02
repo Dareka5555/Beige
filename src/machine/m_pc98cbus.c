@@ -185,7 +185,7 @@ machine_pc98_cbus_init(const machine_t *model)
         pci_register_slot(0x08, PCI_CARD_VIDEO, 3, 4, 1, 2);
         pci_register_slot(0x0b, PCI_CARD_NORMAL, 1, 2, 3, 4);
         pci_register_slot(0x0c, PCI_CARD_NORMAL, 2, 3, 4, 1);
-        device_add(&vl82c59x_wildcat_pc98_device);
+        device_add(&i430hx_device);
         device_add(&pc98_pci_device);
     }
     void *video = device_add(model->vid_device);
