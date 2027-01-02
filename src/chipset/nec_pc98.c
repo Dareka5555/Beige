@@ -662,7 +662,7 @@ pc98_configure_ram_map(pc98_model_t model)
  * The real bank sizes depend on the fitted SIMMs, which the machine
  * configuration does not describe, so the installed RAM is laid out as the
  * largest power-of-two bank up to 16 MiB at the bottom, then further
- * power-of-two banks up to 16 MiB, largest first, each in Beige's RAM array
+ * power-of-two banks of 2 to 16 MiB, largest first, each in Beige's RAM array
  * right after the previous one.  While the rows map those banks back to back
  * (the normal state after POST) the ordinary flat RAM mapping stays in
  * place; otherwise a decoding mapping replaces it from 1 MiB to 256 MiB.
@@ -735,7 +735,9 @@ pc98_simm_layout(nec_pc98_t *d)
     base          = d->simm->fixed;
     left          = total - d->simm->fixed;
     d->simm->banks = 0;
-    while ((left >= ((d->model == PC98_MODEL_AN) ? 0x00400000u : 0x00100000u)) && (d->simm->banks < d->simm->rows)) {
+    /* The smallest row each ITF can size.  An odd megabyte, which Settings does
+     * not offer, in a row of its own was a MEMORY ERROR. */
+    while ((left >= ((d->model == PC98_MODEL_AN) ? 0x00400000u : 0x00200000u)) && (d->simm->banks < d->simm->rows)) {
         const uint32_t size = pc98_simm_pow2_floor(d, left);
 
         d->simm->bank_base[d->simm->banks] = base;
@@ -971,7 +973,12 @@ pc98_simm_update(nec_pc98_t *d)
                 mem_mapping_disable(&ram_high_mapping);
             mem_mapping_enable(&d->simm->map);
         } else {
-            const uint32_t total = (uint32_t) mem_size << 10;
+            uint32_t total = (uint32_t) mem_size << 10;
+
+            /* Nothing above the rows, which may leave an odd megabyte out: the
+             * ITF would take it for one more row. */
+            if (d->model != PC98_MODEL_AN)
+                total = d->simm->banks ? (d->simm->bank_base[d->simm->banks - 1] + d->simm->bank_size[d->simm->banks - 1]) : d->simm->fixed;
             mem_mapping_disable(&d->simm->map);
             if (total > 0x00100000u)
                 mem_mapping_set_addr(&ram_high_mapping, 0x00100000u, total - 0x00100000u);
