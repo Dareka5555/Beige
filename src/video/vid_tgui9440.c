@@ -5361,6 +5361,11 @@ tgui_init(const device_t *info)
 
     tgui->pci_regs[PCI_REG_COMMAND] = 0x83;
 
+    /* The PC-98's text and character RAM is there from power-on: the PC-9821Ra266
+     * uses it before it sets this chip up. */
+    if (tgui->pc98)
+        mem_mapping_disable(&svga->mapping);
+
     if (tgui->has_bios) {
         tgui->pci_regs[0x30] = 0x00;
         tgui->pci_regs[0x32] = 0x0c;
