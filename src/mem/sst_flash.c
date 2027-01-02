@@ -50,6 +50,7 @@ struct sst_t {
     uint8_t has_bbp;
     uint8_t is_39;
     uint8_t page_bytes;
+    uint8_t page_size;
     uint8_t sdp;
     uint8_t bbp_first_8k;
     uint8_t bbp_last_8k;
@@ -172,6 +173,9 @@ typedef struct sst_bios_t {
 #define W29C020     0x4500
 #define W29C040     0x4600
 
+#define ATMEL       0x1f /* Atmel Manufacturer's ID */
+#define AT29C256    0xdc00 /* and the AT29C257, the same chip in another pinout */
+
 #define AMD         0x01 /* AMD Manufacturer's ID */
 #define AMD29F010A  0x2000
 #define AMD29F020A    0xb000
@@ -179,6 +183,7 @@ typedef struct sst_bios_t {
 #define AMD29F040A    0xa400
 #define AMD29F080A    0xd500
 
+#define SIZE_256K   0x008000
 #define SIZE_512K   0x010000
 #define SIZE_1M     0x020000
 #define SIZE_2M     0x040000
@@ -316,7 +321,7 @@ sst_page_write(void *priv)
 
     if (dev->last_addr != 0xffffffff) {
         dev->page_base = dev->last_addr & dev->page_mask;
-        for (uint8_t i = 0; i < 128; i++) {
+        for (uint8_t i = 0; i < dev->page_size; i++) {
             if (dev->page_dirty[i]) {
                 if (((dev->page_base + i) < 0x2000) && (dev->bbp_first_8k & 0x01))
                     continue;
@@ -369,11 +374,11 @@ sst_read_id(uint32_t addr, void *priv)
 static void
 sst_buf_write(sst_t *dev, uint32_t addr, uint8_t val)
 {
-    dev->page_buffer[addr & 0x0000007f] = val;
-    dev->page_dirty[addr & 0x0000007f]  = 1;
+    dev->page_buffer[addr & (dev->page_size - 1)] = val;
+    dev->page_dirty[addr & (dev->page_size - 1)]  = 1;
     dev->page_bytes++;
     dev->last_addr = addr;
-    if (dev->page_bytes >= 128) {
+    if (dev->page_bytes >= dev->page_size) {
         sst_page_write(dev);
     } else
         timer_on_auto(&dev->page_write_timer, 210.0);
@@ -589,6 +594,19 @@ sst_flash_set_write_protect(sst_t *dev, int protect)
     dev->write_protect = !!protect;
 }
 
+/* A read cycle, and the array behind it, for boards that map the chip themselves. */
+uint8_t
+sst_flash_read(sst_t *dev, uint32_t addr)
+{
+    return sst_read(addr, dev);
+}
+
+uint8_t *
+sst_flash_get_data(sst_t *dev)
+{
+    return &dev->array[dev->data_base];
+}
+
 uint32_t
 sst_flash_get_size(const sst_t *dev)
 {
@@ -640,16 +658,20 @@ sst_flash_create(const device_t *model, const sst_flash_cfg_t *cfg)
         dev->sector_size = 0x10000;
 
     dev->size = cfg->size ? cfg->size : (model->local & 0x7fff0000);
+    if (dev->size == 0)
+        dev->size = SIZE_256K; /* Too small for that field, which starts at 64 KB. */
 
     /*
        The address space is a power of two; a chip with less storage
        than that (such as the 384k 49LF003) sits at the top of it.
      */
-    dev->mask = 0x0000ffff;
+    dev->mask = 0x00007fff;
     while (dev->mask < (dev->size - 1))
         dev->mask = (dev->mask << 1) | 1;
     dev->data_base    = (dev->mask + 1) - dev->size;
-    dev->page_mask    = dev->mask & 0xffffff80; /* Filter out A0-A6. */
+    /* The AT29C256 has 64-byte pages, the larger parts 128-byte ones. */
+    dev->page_size    = (dev->size <= SIZE_256K) ? 64 : 128;
+    dev->page_mask    = dev->mask & ~(uint32_t) (dev->page_size - 1);
     dev->sdp          = 1;
     dev->bbp_first_8k = dev->bbp_last_8k = 0xfe;
 
@@ -978,6 +1000,20 @@ const device_t sst_flash_29ee020_device = {
     .internal_name = "sst_flash_29ee020",
     .flags         = 0,
     .local         = SST | SST29EE020 | SIZE_2M,
+    .init          = sst_init,
+    .close         = sst_close,
+    .reset         = sst_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t atmel_flash_at29c256_device = {
+    .name          = "Atmel AT29C256 Flash BIOS",
+    .internal_name = "atmel_flash_at29c256",
+    .flags         = 0,
+    .local         = ATMEL | AT29C256,
     .init          = sst_init,
     .close         = sst_close,
     .reset         = sst_reset,

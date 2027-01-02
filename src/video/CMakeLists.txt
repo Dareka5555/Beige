@@ -262,6 +262,7 @@ add_library(vid OBJECT
     vid_mga_g200_3d.c
     vid_mga_gpu.c
     vid_mga_impression.c
+    vid_mga_rom.c
     vid_mga_rrg.c
     vid_zr36060.c
 
