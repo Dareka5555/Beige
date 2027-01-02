@@ -199,6 +199,8 @@ machine_pc98_cbus_init(const machine_t *model)
                    (type == PC98_MODEL_CE2) ? &pc9821_cache_device : &pc9821as_cache_device);
     if (type == PC98_MODEL_CE)
         device_add_params(&pc9821ce_cfg_device, chipset);
+    else if (type == PC98_MODEL_AS)
+        device_add_params(&pc9821as_cfg_device, chipset);
     if (model->ide_device)
         device_add(model->ide_device);
 
@@ -208,8 +210,11 @@ machine_pc98_cbus_init(const machine_t *model)
         if (machine_get_config_int("onboard_sound")) {
             pc98_26k_set_internal_irq(3);
             machine_snd = device_add(model->snd_device);
-            if (motherboard != NULL)
+            if (motherboard != NULL) {
                 pc98_26k_set_internal_bios(!!(pc98_mb_sdip(motherboard, 0) & 0x02u));
+                if (type == PC98_MODEL_US)
+                    pc98_26k_set_internal_enabled(!(pc98_mb_sdip(motherboard, 4) & 0x20u));
+            }
         }
     } else if (model->snd_device != NULL) {
         sound_card_current[0] = SOUND_INTERNAL;

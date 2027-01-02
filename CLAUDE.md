@@ -4981,7 +4981,9 @@ v1aud-dos`, F8 ->
   The F's BIOS has no floppy code: the drives' interfaces carry it (D6000h the built-in 640 KB drives, D7000h the 1 MB unit), and which one is there
   follows the type of its drives. The As's BIOS counts to 15 MB at most. The BX2's DRAM rows are 4 MB at most.
   The Ce keeps its settings in a serial EEPROM behind AC6Ch/AC6Eh (`src/device/pc9821ce_cfg.c`), not in the CG's backup RAM as the Ap2 and An do;
-  the same registers reset the processor, which its setup menu and CPU mode need. Not emulated: the As's high-resolution mode.
+  the same registers reset the processor, which its setup menu and CPU mode need. It empties its cache with 40h at 043Fh (the As: A0h).
+  Setup's sound choice: off is 881Eh bit 5 on the US and register 10h bit 3 on the As and Ce; the BIOS alone is 841Eh bit 1 (DX, FS, US, Ce) or 053Dh
+  bit 7 (As). Not emulated: the As's high-resolution mode, and its CPU speed switch (setup only shows it; always Middle).
 
 ## Layout and the staged rig
 The workspace is the folder this repository is checked out in (as `Github\`). Paths in this file such as `Reports\...`,

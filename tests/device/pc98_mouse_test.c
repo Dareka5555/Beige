@@ -351,7 +351,7 @@ pc9801_video_set_cg_backup(void *priv, int select)
     return 0;
 }
 void
-nec_pc98_set_ce_sound(nec_pc98_t *d, uint8_t part, int on)
+nec_pc98_set_board_sound(nec_pc98_t *d, uint8_t part, int on)
 {
     (void) d;
     (void) part;

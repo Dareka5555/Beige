@@ -33,7 +33,7 @@ device_add_params(const device_t *dev, void *params)
 }
 static int sound = -1;
 void
-nec_pc98_set_ce_sound(nec_pc98_t *d, uint8_t part, int on)
+nec_pc98_set_board_sound(nec_pc98_t *d, uint8_t part, int on)
 {
     (void) d;
     if (part == 2)
@@ -115,5 +115,19 @@ main(void)
     pc9821ce_cfg_device.reset(d);
     CHECK("a machine reset clears them", (get(d, 0x50) == 0x00) && (get(d, 0x52) == 0x00) && !eeprom.cs);
     pc9821ce_cfg_device.close(d);
+
+    /* The As: the same ports, without the EEPROM. */
+    d = pc9821as_cfg_device.init(&pc9821as_cfg_device);
+    CHECK("As init", d != NULL);
+    if (d) {
+        set(d, 0x10, 0xff);
+        CHECK("As sound off", sound == 0);
+        set(d, 0x10, 0xf7);
+        CHECK("As sound on", sound == 1);
+        eeprom.cs = false;
+        set(d, 0x00, 0x04);
+        CHECK("As has no EEPROM", !eeprom.cs && (get(d, 0x00) == 0x04));
+        pc9821as_cfg_device.close(d);
+    }
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

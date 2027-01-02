@@ -67,7 +67,7 @@ struct nec_pc98_t {
     uint8_t       *ipl;
     uint8_t       *firmware_banks;
     rom_t          sound_bios;
-    uint8_t        ce_sound_off; /* bit 1 the sound off, bit 0 its BIOS */
+    uint8_t        board_sound_off; /* As, Ce: bit 1 the sound off, bit 0 its BIOS */
     rom_t          fdd_bios; /* F: the drive interface's */
     const uint8_t *ide_bios;
     uint8_t        ipl_bank;
@@ -225,6 +225,9 @@ ram_bios_out(uint16_t port, uint8_t val, void *priv)
             mem_mapping_disable(&d->ide_bios_map);
     }
     d->ram_bios_ctrl = val;
+    /* Bit 7 connects the built-in sound's BIOS. */
+    if (d->model == PC98_MODEL_AS)
+        nec_pc98_set_board_sound(d, 1, !!(val & 0x80u));
     flushmmucache();
 }
 
@@ -546,22 +549,31 @@ pc98_flash_bank_out(uint16_t port, uint8_t val, void *priv)
         pc9801_video_set_ems(d->video_dev, !!(val & 0x02u));
 }
 
-/* SETUP's onboard sound choice on the Ap2 and An, kept in the CG backup RAM.
+static int
+board_sound_has_registers(const nec_pc98_t *d)
+{
+    return (d->model == PC98_MODEL_AS) || (d->model == PC98_MODEL_CE);
+}
+
+/* SETUP's onboard sound choice.  The Ap2 and An keep it in the CG backup RAM.
  * Call this whenever the firmware may have finished changing it. */
 void
 nec_pc98_update_sound_switch(nec_pc98_t *d)
 {
-    /* The As has no such RAM, and its sound is always on. */
-    if (!d || !d->video || !d->video->backup_ram || !pc98_has(d->model, PC98_FEAT_ONBOARD_86))
+    uint8_t sound;
+
+    if (!d || !pc98_has(d->model, PC98_FEAT_ONBOARD_86))
+        return;
+    if (board_sound_has_registers(d))
+        sound = (d->board_sound_off & 2u) ? 0u : (uint8_t) (3u & ~d->board_sound_off);
+    else if (d->video && d->video->backup_ram)
+        sound = (uint8_t) ~d->video->backup_ram[0x409u] & 3u;
+    else
         return;
 
     /* SETUP stores inverted sound bits at CG 5620h, line 4 (RAM 409h):
      * 0 = disabled, 2 = sound without BIOS, 3 = sound with BIOS.
      * The firmware treats the remaining encoding, 1, as 3. */
-    uint8_t sound = (uint8_t) ~d->video->backup_ram[0x409u] & 3u;
-    /* The Ce switches them elsewhere: see nec_pc98_set_ce_sound(). */
-    if (d->model == PC98_MODEL_CE)
-        sound = (d->ce_sound_off & 2u) ? 0u : (uint8_t) (3u & ~d->ce_sound_off);
     pc98_86_set_internal_enabled(sound != 0);
     if (d->sound_bios.rom) {
         if (sound & 1u)
@@ -571,15 +583,16 @@ nec_pc98_update_sound_switch(nec_pc98_t *d)
     }
 }
 
-/* The Ce's ITF puts the choice made in SETUP in two places: bit 3 of its
- * settings register 10h turns the sound off (pc9821ce_cfg.c), and software DIP
- * 841Eh bit 1 connects its BIOS, as on the DA. */
+/* The As's and the Ce's ITF puts the choice made in SETUP in two places: bit 3
+ * of settings register 10h turns the sound off (pc9821ce_cfg.c), and its BIOS
+ * is connected by 053Dh bit 7 on the As and, as on the DA, by software DIP
+ * 841Eh bit 1 on the Ce. */
 void
-nec_pc98_set_ce_sound(nec_pc98_t *d, uint8_t part, int on)
+nec_pc98_set_board_sound(nec_pc98_t *d, uint8_t part, int on)
 {
-    if (!d || (d->model != PC98_MODEL_CE))
+    if (!d || !board_sound_has_registers(d))
         return;
-    d->ce_sound_off = (uint8_t) ((d->ce_sound_off & ~part) | (on ? 0u : part));
+    d->board_sound_off = (uint8_t) ((d->board_sound_off & ~part) | (on ? 0u : part));
     nec_pc98_update_sound_switch(d);
 }
 
@@ -1327,6 +1340,8 @@ nec_pc98_reset(void *priv)
     if ((d->model == PC98_MODEL_AN) && (d->ram_bios_ctrl & PC98_RAM_BIOS_D8000))
         mem_mapping_disable(&d->ide_bios_map);
     d->ram_bios_ctrl = 0;
+    if (d->model == PC98_MODEL_AS)
+        nec_pc98_set_board_sound(d, 1, 0);
     if (d->shadow_ram) {
         /* Power-on: the ITF runs from ROM and fills the RAM copy itself. */
         d->window_bank = PC98_WINDOW_IDENTITY;
@@ -1489,6 +1504,10 @@ nec_pc98_init(const device_t *info)
             io_sethandler(0x0461, 1, window_bank_in, NULL, NULL, window_bank_out, NULL, NULL, d);
             io_sethandler(0x053d, 1, ram_bios_in, NULL, NULL, ram_bios_out, NULL, NULL, d);
         }
+    }
+    if (d->model == PC98_MODEL_AS) {
+        d->board_sound_off = 1;
+        io_sethandler(0x053d, 1, NULL, NULL, NULL, ram_bios_out, NULL, NULL, d);
     }
     if (pc98_has(d->model, PC98_FEAT_FDD_ROM)) {
         /* The drives are one pair here: high-density ones are the external

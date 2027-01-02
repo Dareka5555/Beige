@@ -118,7 +118,8 @@ pc98_sdip_translate(pc98_mb_t *d)
             d->dsw2 |= (uint8_t) ((d->sdip[3] & 0x20u) >> 1);
         d->dsw3 = ((d->sdip[2] & 3u) ^ 1u) | (d->sdip[2] & 0x7cu);
         nec_pc98_set_da_ram_hole(d->chipset, !(d->sdip[2] & 0x20u));
-        nec_pc98_set_ce_sound(d->chipset, 1, !!(d->sdip[0] & 0x02u));
+        if (d->model == PC98_MODEL_CE)
+            nec_pc98_set_board_sound(d->chipset, 1, !!(d->sdip[0] & 0x02u));
     }
     pc98_switches_changed(d);
     if (d->video) {
@@ -268,6 +269,9 @@ pc98_sdip_out(uint16_t port, uint8_t val, void *priv)
         /* On the FS and US 841Eh bit 1 set enables the sound BIOS, as on the DA. */
         if ((offset == 0) && (pc98_board(d->model) == PC98_MODEL_DA))
             pc98_26k_set_internal_bios(!!(val & 0x02u));
+        /* On the US 881Eh bit 5 set turns the sound itself off. */
+        if ((offset == 4) && (d->model == PC98_MODEL_US))
+            pc98_26k_set_internal_enabled(!(val & 0x20u));
         pc98_sdip_translate(d);
         /* Persist guest writes, including setup followed by an immediate
          * reset. No firmware bytes or synthesized parity are supplied. */
