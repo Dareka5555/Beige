@@ -715,7 +715,13 @@ pc98_simm_layout(nec_pc98_t *d)
          * with 063Dh bit 4 set, as it reads with nothing there, else 2 MiB
          * (F800:2AFE).  The rest, its layout and where it saves it, is the
          * BX4's. */
-        if (d->model == PC98_MODEL_BX2) {
+        if (d->model == PC98_MODEL_CE2) {
+            /* So does the Ce2's, which asks ports AC6Ch/AC6Eh: 4 MiB with
+             * nothing there (F800:2A71), and has its own request to size the
+             * rows again (F800:29BE). */
+            d->simm->fixed   = 0x00400000u;
+            d->simm->flag_lo = 0x71u;
+        } else if (d->model == PC98_MODEL_BX2) {
             d->simm->fixed    = 0x00400000u;
             /* It looks for a row's wrap at 2, 4 and 16 MiB, not at 8. */
             d->simm->max_bank = 0x00400000u;
@@ -847,7 +853,7 @@ pc98_simm_check_saved(nec_pc98_t *d)
     if (!ok) {
         pc98_log("[PC98] saved DRAM rows do not match %d KB, requesting sizing\n", mem_size);
         bram[pc98_simm_cg57_index(d->simm->flag_lo, d->simm->flag_a5)] = 0x00u;
-        if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW))
+        if (pc98_has(d->model, PC98_FEAT_MBCFG))
             pc98_escd_empty(d); /* it lists the memory ranges too */
     }
 }
@@ -1113,7 +1119,7 @@ pc98_simm_init(nec_pc98_t *d)
     simm_base = (d->simm->fixed > 0x00100000u) ? d->simm->fixed : 0x00100000u;
     pc98_simm_set_flat(d);
     pc98_simm_check_saved(d);
-    if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW))
+    if (pc98_has(d->model, PC98_FEAT_MBCFG))
         pc98_escd_check_saved(d);
     d->simm->decoding = -1;
     mem_mapping_add(&d->simm->map, simm_base, PC98_SIMM_TOP - simm_base,

@@ -55,8 +55,7 @@ typedef enum pc98_model_t {
     PC98_MODEL_286VS = 18, /* Epson PC-286VS: 80286, BIOS copied to RAM */
     PC98_MODEL_386M  = 19, /* Epson PC-386M: 386SX, the same */
     PC98_MODEL_9801  = 20, /* the first PC-9801: 8086, 8 colours, drives on a card */
-    PC98_MODEL_9821  = 21, /* the first PC-9821: 386SX, 256 colours */
-    PC98_MODEL_CE2   = 22  /* PC-9821Ce2: 486SX, 256 colours */
+    PC98_MODEL_CE2   = 21  /* PC-9821Ce2: 486SX, 256 colours */
 } pc98_model_t;
 
 /* The board a model's is built like, for what the boards of one line share:
@@ -146,10 +145,9 @@ pc98_features(pc98_model_t model)
             return PC98_FEAT_EPSON;
         case PC98_MODEL_386M:
             return PC98_FEAT_EPSON | PC98_FEAT_EPSON_386;
-        case PC98_MODEL_9821:
         case PC98_MODEL_CE2:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_SDIP_CG |
-                   PC98_FEAT_MEMSW_NVR | PC98_FEAT_9821_CG | PC98_FEAT_72020 | PC98_FEAT_SDIP24;
+                   PC98_FEAT_MEMSW_NVR | PC98_FEAT_BIOS_SHADOW | PC98_FEAT_SIMM | PC98_FEAT_9821_CG | PC98_FEAT_72020 | PC98_FEAT_SDIP24;
         case PC98_MODEL_VM:
         case PC98_MODEL_UV2:
             return PC98_FEAT_NO_EGC;

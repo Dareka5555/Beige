@@ -8469,56 +8469,6 @@ const machine_t machines[] = {
         .net_device               = NULL,
         .aliases                  = { "PC-9801RS", "PC98RS", "" }
     },
-    {
-        .name              = "[C-BUS] NEC PC-9821",
-        .internal_name     = "pc9821_1992",
-        .type              = MACHINE_TYPE_386SX,
-        .chipset           = MACHINE_CHIPSET_PROPRIETARY,
-        .init              = machine_pc98_cbus_init,
-        .p1_handler        = NULL,
-        .gpio_handler      = NULL,
-        .available_flag    = MACHINE_AVAILABLE,
-        .gpio_acpi_handler = NULL,
-        .cpu               = {
-            .package     = CPU_PKG_386SX,
-            .block       = CPU_BLOCK_NONE,
-            .min_bus     = 20000000,
-            .max_bus     = 20000000,
-            .min_voltage = 0,
-            .max_voltage = 0,
-            .min_multi   = 0,
-            .max_multi   = 0,
-            .fits        = CPU_FITS(
-                { "i386sx", 20000000, 1.0 })
-        },
-        .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_UART_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_IDE,
-        .ram       = {
-            .min  = 1664,
-            .max  = 14848,
-            .step = 128
-        },
-        .nvrmask                  = 0,
-        .jumpered_ecp_dma         = 0,
-        .default_jumpered_ecp_dma = -1,
-        .kbc_device               = NULL,
-        .kbc_params               = 0x00000000,
-        .nvr_device               = NULL,
-        .nvr_params               = 0x00000000,
-        .sio_device               = NULL,
-        .sio_params               = 0x00000000,
-        .kbc_p1                   = 0xff,
-        .gpio                     = 0xffffffff,
-        .gpio_acpi                = 0xffffffff,
-        .device                   = &pc9821_1992_device,
-        .kbd_device               = &keyboard_pc98_device,
-        .fdc_device               = &fdc_pc98_device,
-        .vid_device               = &pc9821_1992_video_device,
-        .snd_device               = &pc98_86_internal_device,
-        .net_device               = NULL,
-        .ide_device               = &ide_pc9821ap2_device,
-        .aliases                  = { "PC-9821Ce", "PC98CE", "" }
-    },
     /* NEC PC-9801FS (1992): 386SX at 20 MHz. */
     {
         .name              = "[C-BUS] NEC PC-9801FS",

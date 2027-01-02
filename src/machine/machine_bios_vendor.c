@@ -222,7 +222,6 @@ static const machine_bios_vendor_t machine_bios_vendors[] = {
     { "pc286vs",             { "Epson" } },
     { "pc386m",              { "Epson" } },
     { "pc9801_1982",         { "NEC" } },
-    { "pc9821_1992",         { "NEC" } },
     { "pc9821ce2",           { "NEC" } },
     { "ibmps2_m70_type1",    { "IBM" } },
     { "ibmps2_m70_type2",    { "IBM" } },

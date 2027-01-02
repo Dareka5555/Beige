@@ -145,7 +145,6 @@ PC98_MACHINE_DEVICE(pc9821ce, "NEC PC-9821Ce", pc98_plain_config);
 PC98_MACHINE_DEVICE(pc286vs, "Epson PC-286VS", pc98_switch_config);
 PC98_MACHINE_DEVICE(pc386m, "Epson PC-386M", pc98_switch_config);
 PC98_MACHINE_DEVICE(pc9801_1982, "NEC PC-9801", pc98_switch_config);
-PC98_MACHINE_DEVICE(pc9821_1992, "NEC PC-9821", pc98_plain_config);
 PC98_MACHINE_DEVICE(pc9821ce2, "NEC PC-9821Ce2", pc98_plain_config);
 
 static const device_t pc98_cbus_motherboard_device = {
@@ -183,7 +182,7 @@ machine_pc98_cbus_init(const machine_t *model)
     void *motherboard = device_add_params(&pc98_cbus_motherboard_device, chipset);
     if (pc98_has(type, PC98_FEAT_EXT_IO))
         device_add((type == PC98_MODEL_BX2) ? &pc9801bx2_cache_device :
-                   ((type == PC98_MODEL_CE) || (type == PC98_MODEL_CE2) || (type == PC98_MODEL_9821) ? &pc9821ce_cache_device : &pc9821as_cache_device));
+                   ((type == PC98_MODEL_CE) || (type == PC98_MODEL_CE2) ? &pc9821ce_cache_device : &pc9821as_cache_device));
     if (type == PC98_MODEL_CE)
         device_add_params(&pc9821ce_cfg_device, chipset);
     if (model->ide_device)
