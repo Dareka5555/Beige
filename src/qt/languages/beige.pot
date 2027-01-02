@@ -888,7 +888,7 @@ msgstr ""
 msgid "Image %1"
 msgstr ""
 
-msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into the \"roms\" directory."
+msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into this folder:\n\n%3"
 msgstr ""
 
 msgid "(empty)"

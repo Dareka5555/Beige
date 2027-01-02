@@ -895,11 +895,8 @@ msgstr "磁帶映像"
 msgid "Image %1"
 msgstr "映像 %1"
 
-msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into the \"roms\" directory."
-msgstr ""
-"%1 找不到任何可用的 ROM 映像。\n"
-"\n"
-"請<a href=\"%2\">下載</a> ROM 套件並將其解壓到 \"roms\" 目錄。"
+msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into this folder:\n\n%3"
+msgstr "%1 找不到任何可用的 ROM 映像。\n\n請<a href=\"%2\">下載</a> ROM 套件並將其解壓到此資料夾：\n\n%3"
 
 msgid "(empty)"
 msgstr "(空)"

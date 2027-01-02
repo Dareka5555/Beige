@@ -636,6 +636,9 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
   drives. Protocol message `ShowWindow` raises a running machine's window on every platform. The manager gives its light/dark choice to its machines
   (environment `BEIGE_MANAGER_COLOR_SCHEME` at the start, a message when it changes); a machine with a `color_scheme` of its own keeps it. Add existing is the
   wizard (`VMManagerAddMachine::Kind::Existing`).
+- ROM folders: `rom_add_path()` adds a searched folder, `rom_add_user_path()` the system's own one for this user, which "No ROMs found" names
+  (`rom_get_user_path()`: `--rompath`'s, a portable copy's own, else that one). A change of `plat_init_rom_paths()` also goes in README.md's table,
+  `tools/clau-roms-text.sh` (ROMS.txt in the Windows, Linux and macOS packages) and `tools/haiku-package.sh`.
 - Translations: a text in `tr()` or a `.ui` shows in English until it is in `src/qt/languages/beige.pot` and the `.po` files (nothing extracts it automatically), so a
   change that adds one adds it there too, in every language. Counts use `tr("%n machine(s)", "", count)`, with one form per `Plural-Forms` in each file; en-US and
   en-GB need those as well. A fixed width for a label must fit the longest translation. Older texts outside the VM Manager, Settings and Preferences (menus,
@@ -2045,7 +2048,8 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
   only on a Haiku rebuilt with `Docs\doc\haiku-keyboard-grab.patch`, see Xeon3D/Haiku-grab-patcher) so Haiku's own
   shortcuts reach the guest; the native UI otherwise unassigns the Command keys (Preferences > Input picks). Build
   and package with `tools/haiku-vm-build.sh` (a local Haiku VM, QEMU/KVM in WSL; releases: `tools/haiku-release.sh`); `tools/haiku-package.sh`
-  runs inside it. Icon: `src/haiku/Beige.rdef`, traced from the 32x32 PNG by `src/haiku/png2hvif.py`.
+  runs inside it. Icon: `src/haiku/Beige.rdef`, by `src/haiku/png2hvif.py`: a large drawing traced from a 32x32 PNG and, below 30 pixels,
+  `SMALL` from that script (level of detail); after a change there run it on the `.rdef` itself.
 - CI: `release.yml` (below) and `tests.yml` run by hand; upstream's `cmake_*`/`codeql_*` workflows were deleted on
   2026-11-11. Only `weekly.yml` runs by itself (owner, 2026-12-31): every Saturday it builds what is on GitHub's `master`,
   unless nothing is new, as a pre-release on tag `weekly-YYYY-MM-DD` with a development title bar (`SLUG=Weekly-*` leaves

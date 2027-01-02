@@ -894,8 +894,8 @@ msgstr "Imágenes de cinta"
 msgid "Image %1"
 msgstr "Imagen %1"
 
-msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into the \"roms\" directory."
-msgstr "%1 no pudo encontrar ninguna imagen ROM usable.\n\nPor favor <a href=\"%2\">descargue</a> un conjunte de ROMs y extráigalo en el directorio \"roms\"."
+msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into this folder:\n\n%3"
+msgstr "%1 no pudo encontrar ninguna imagen ROM usable.\n\nPor favor, <a href=\"%2\">descargue</a> un conjunto de ROMs y extráigalo en esta carpeta:\n\n%3"
 
 msgid "(empty)"
 msgstr "(vacío)"

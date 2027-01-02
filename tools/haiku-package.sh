@@ -104,11 +104,18 @@ Beige $version for Haiku $arch, $ui
 Built from commit $commit (https://github.com/BeigeEmu/Beige).
 
 Beige needs its ROM set, which isn't included. Get it from
-https://github.com/BeigeEmu/Beige-romset and put the files in
+https://github.com/BeigeEmu/Beige-romset and extract it into this folder
+(create it if it is not there; upper and lower case matter):
 
-    ~/config/non-packaged/data/Beige/roms
+    /boot/home/config/non-packaged/data/Beige/roms
 
-or in a "roms" folder next to the Beige binary.
+so that "machines", "video" and the set's other folders are directly in it.
+For every user of the system, this one works too:
+
+    /boot/system/non-packaged/data/Beige/roms
+
+The folder Beige is installed in can't be written to, so a "roms" folder next
+to the program works only for a copy outside a package.
 
 The .hpkg installs Beige in /boot/system/apps/Beige, adds it to the Deskbar
 menu and pulls in the libraries it needs. Install it with
@@ -129,7 +136,9 @@ cp "$readme" "$root/documentation/packages/$pkg/"
     echo "architecture $arch"
     echo "summary \"Emulator of x86-based machines ($ui)\""
     echo "description \"Beige is a low-level emulator of x86-based PCs from 1981 to the"
-    echo "early 2000s. This build uses the $ui. Built from commit $commit.\""
+    echo "early 2000s. This build uses the $ui. Built from commit $commit."
+    echo "The ROM set is not included: get it from https://github.com/BeigeEmu/Beige-romset and"
+    echo "extract it into /boot/home/config/non-packaged/data/Beige/roms.\""
     echo "packager \"Xeon3D\""
     echo "vendor \"BeigeEmu\""
     # 88emu (the Sound Canvas, SOUNDCANVAS=ON by default) is GPLv3, so the build is.

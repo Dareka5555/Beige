@@ -65,6 +65,7 @@ notes() {
 configuration or disks: try it on a copy. For everyday use take the [latest release](https://github.com/$repo/releases/latest).
 
 Built from [${sha:0:10}](https://github.com/$repo/commit/$sha). When you report a problem, give the text of the title bar.
+The ROMs are not included: [where they go on each system](https://github.com/$repo#the-roms).
 
 | System | Package | SHA-256 |
 |---|---|---|

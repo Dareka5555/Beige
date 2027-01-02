@@ -1364,13 +1364,18 @@ plat_init_rom_paths(void)
     paths.removeLast();
 #endif
 
+    /* Beige: the first location is the user's own (writable); "No ROMs found" names it. */
+    bool user = true;
     for (auto &path : paths) {
 #ifdef __APPLE__
         rom_add_path(QDir(path).filePath("net." EMU_NAME "." EMU_NAME "/roms").toUtf8().constData());
-        rom_add_path(QDir(path).filePath(EMU_NAME "/roms").toUtf8().constData());
-#else
-        rom_add_path(QDir(path).filePath(EMU_NAME "/roms").toUtf8().constData());
 #endif
+        const QByteArray roms = QDir(path).filePath(EMU_NAME "/roms").toUtf8();
+        if (user)
+            rom_add_user_path(roms.constData());
+        else
+            rom_add_path(roms.constData());
+        user = false;
     }
 }
 
