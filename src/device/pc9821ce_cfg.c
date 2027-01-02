@@ -22,6 +22,9 @@
  *          effect, so the registers keep their contents through that.  The
  *          speed is only what the firmware reads back here: a slower
  *          processor is chosen in Settings.
+ *
+ *          The PC-9821As has the same ports.  Its ITF writes 10h-40h alone: its
+ *          settings are in battery RAM, and it has a switch for the speed.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -49,7 +52,7 @@ pc9821ce_cfg_in(uint16_t port, void *priv)
 
     if (port == 0xac6c)
         return dev->index;
-    if (dev->index == 0x00)
+    if ((dev->index == 0x00) && dev->eeprom)
         return (uint8_t) ((dev->regs[0] & 0xfeu) | (nmc93cxx_eeprom_read(dev->eeprom) ? 1u : 0u));
     return dev->regs[dev->index];
 }
@@ -65,10 +68,10 @@ pc9821ce_cfg_out(uint16_t port, uint8_t val, void *priv)
     }
     const uint8_t old     = dev->regs[dev->index];
     dev->regs[dev->index] = val;
-    if (dev->index == 0x00)
+    if ((dev->index == 0x00) && dev->eeprom)
         nmc93cxx_eeprom_write(dev->eeprom, !!(val & 4u), !!(val & 2u), !!(val & 1u));
     else if (dev->index == 0x10)
-        nec_pc98_set_ce_sound(dev->chipset, 2, !(val & 8u));
+        nec_pc98_set_board_sound(dev->chipset, 2, !(val & 8u));
     else if ((dev->index == 0xf0) && (val & ~old & 1u)) {
         dev->regs[0xf0] = 0;
         outb(0x00f0, 0x00);
@@ -82,14 +85,29 @@ pc9821ce_cfg_reset(void *priv)
 
     memset(dev->regs, 0, sizeof(dev->regs));
     dev->index = 0;
-    nmc93cxx_eeprom_write(dev->eeprom, 0, 0, 0);
-    nec_pc98_set_ce_sound(dev->chipset, 2, 1);
+    if (dev->eeprom)
+        nmc93cxx_eeprom_write(dev->eeprom, 0, 0, 0);
+    nec_pc98_set_board_sound(dev->chipset, 2, 1);
+}
+
+static void *
+pc9821as_cfg_init(const device_t *info)
+{
+    pc9821ce_cfg_t *dev = (pc9821ce_cfg_t *) calloc(1, sizeof(pc9821ce_cfg_t));
+
+    if (!dev)
+        return NULL;
+    dev->chipset = (nec_pc98_t *) info->local;
+    pc9821ce_cfg_reset(dev);
+    io_sethandler(0xac6c, 1, pc9821ce_cfg_in, NULL, NULL, pc9821ce_cfg_out, NULL, NULL, dev);
+    io_sethandler(0xac6e, 1, pc9821ce_cfg_in, NULL, NULL, pc9821ce_cfg_out, NULL, NULL, dev);
+    return dev;
 }
 
 static void *
 pc9821ce_cfg_init(const device_t *info)
 {
-    pc9821ce_cfg_t          *dev    = (pc9821ce_cfg_t *) calloc(1, sizeof(pc9821ce_cfg_t));
+    pc9821ce_cfg_t          *dev    = (pc9821ce_cfg_t *) pc9821as_cfg_init(info);
     nmc93cxx_eeprom_params_t params = {
         .type            = NMC_93C46_x16_64,
         .filename        = "pc9821ce_eeprom.nvr",
@@ -103,10 +121,7 @@ pc9821ce_cfg_init(const device_t *info)
         free(dev);
         return NULL;
     }
-    dev->chipset = (nec_pc98_t *) info->local;
     pc9821ce_cfg_reset(dev);
-    io_sethandler(0xac6c, 1, pc9821ce_cfg_in, NULL, NULL, pc9821ce_cfg_out, NULL, NULL, dev);
-    io_sethandler(0xac6e, 1, pc9821ce_cfg_in, NULL, NULL, pc9821ce_cfg_out, NULL, NULL, dev);
     return dev;
 }
 
@@ -122,6 +137,20 @@ const device_t pc9821ce_cfg_device = {
     .flags         = 0,
     .local         = 0, /* the chipset */
     .init          = pc9821ce_cfg_init,
+    .close         = pc9821ce_cfg_close,
+    .reset         = pc9821ce_cfg_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t pc9821as_cfg_device = {
+    .name          = "NEC PC-9821As Settings",
+    .internal_name = "pc9821as_cfg",
+    .flags         = 0,
+    .local         = 0, /* the chipset */
+    .init          = pc9821as_cfg_init,
     .close         = pc9821ce_cfg_close,
     .reset         = pc9821ce_cfg_reset,
     .available     = NULL,
