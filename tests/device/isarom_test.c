@@ -64,6 +64,9 @@ mem_mapping_t bios_mapping;
 mem_mapping_t bios_high_mapping;
 rom_path_t    rom_paths;
 rom_path_t    asset_paths;
+char          rom_path[1024];
+char          exe_path[2048];
+int           portable_mode;
 CPU          *cpu_s;
 
 const device_t device_none = { .name = "None", .internal_name = "none" };
