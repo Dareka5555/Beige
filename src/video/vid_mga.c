@@ -41,6 +41,7 @@
 #include <beige/vid_mga_gpu.h>
 #include <beige/vid_mga_g200_3d.h> /* Beige: the G200's 3D pixels and triangle setup */
 #include <beige/vid_tv.h>
+#include <beige/vid_mga_rom.h>
 #include <beige/vid_mga_rrg.h> /* Beige: VIN port, CODEC interface, Rainbow Runner G */
 #include <beige/vid_svga_render.h>
 
@@ -552,6 +553,9 @@ typedef struct mystique_t {
     svga_t svga;
 
     rom_t bios_rom;
+
+    mga_rom_t *rom; /* Beige: the BIOS chip (vid_mga_rom.c), NULL on-board and on the MGA-Athena boards */
+    uint32_t   rom_window;
 
     int type, is_agp, has_rom;
 
@@ -1744,6 +1748,10 @@ mystique_read_xreg(mystique_t *mystique, int reg)
             break;
         case XREG_XGENIODATA:
             ret = mystique->xgeniodata & 0xf0;
+            /* Beige: the first BIOS update programs for the Mystique look for a protection
+               switch on MISC<0>, high when off. The board has none: it reads high. */
+            if (mystique->rom && (mystique->type == MGA_1064SG) && !(mystique->xgenioctrl & 0x10))
+                ret |= 0x10;
             if (i2c_gpio_get_scl(mystique->i2c_ddc))
                 ret |= 0x08;
             if (i2c_gpio_get_scl(mystique->i2c))
@@ -1840,6 +1848,15 @@ mystique_read_xreg(mystique_t *mystique, int reg)
     return ret;
 }
 
+/* Beige: A16 of the Mystique 220's 128 KB chip is MISC<1>. While that is an input the
+   line's level is not known; both banks hold the same BIOS. */
+static void
+mystique_rom_bank(mystique_t *mystique)
+{
+    if (mystique->rom && (mystique->type == MGA_1164SG))
+        mga_rom_set_bank(mystique->rom, mystique->xgenioctrl & mystique->xgeniodata & 0x20);
+}
+
 static void
 mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
 {
@@ -1921,10 +1938,12 @@ mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
             i2c_gpio_set(mystique->i2c_ddc, !(mystique->xgenioctrl & 0x08) || (mystique->xgeniodata & 0x08), !(mystique->xgenioctrl & 0x02) || (mystique->xgeniodata & 0x02));
             i2c_gpio_set(mystique->i2c, !(mystique->xgenioctrl & 0x04) || (mystique->xgeniodata & 0x04), !(mystique->xgenioctrl & 0x01) || (mystique->xgeniodata & 0x01));
             mga_vin_misc_set(mystique->vin, mystique->xgenioctrl, mystique->xgeniodata); /* Beige */
+            mystique_rom_bank(mystique);
             break;
         case XREG_XGENIODATA:
             mystique->xgeniodata = val;
             mga_vin_misc_set(mystique->vin, mystique->xgenioctrl, mystique->xgeniodata); /* Beige */
+            mystique_rom_bank(mystique);
             break;
 
         case XREG_XSYSPLLM:
@@ -9894,6 +9913,8 @@ mystique_tvp3026_gpio_read(UNUSED(uint8_t cntl), void *priv)
         ret &= ~0x10;
     if (!i2c_gpio_get_sda(mystique->i2c_ddc))
         ret &= ~0x04;
+    if (mystique->rom && mga_rom_protected(mystique->rom)) /* Beige: the Millennium's switch */
+        ret &= ~0x01;
     return ret;
 }
 
@@ -11291,8 +11312,8 @@ mystique_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
             case 0x51:
             case 0x52:
             case 0x53:
-                /* Beige: OPTION2 (G200) */
-                if (mystique->type == MGA_G200)
+                /* Beige: OPTION2 (G100, G200) */
+                if (mystique->type >= MGA_G100)
                     ret = mystique->pci_regs[addr];
                 break;
 
@@ -11460,9 +11481,9 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
 
             if (mystique->pci_regs[0x30] & 0x01) {
                 uint32_t biosaddr = (mystique->pci_regs[0x32] << 16) | (mystique->pci_regs[0x33] << 24);
-                mem_mapping_set_addr(&mystique->bios_rom.mapping, biosaddr, (mystique->type == MGA_G100) ? 0x10000 : 0x8000);
+                mga_rom_map(mystique->rom, biosaddr, mystique->rom_window);
             } else
-                mem_mapping_disable(&mystique->bios_rom.mapping);
+                mga_rom_map(mystique->rom, 0, 0);
             return;
 
         case 0x3c:
@@ -11483,6 +11504,8 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
         }
         case 0x42:
             mystique->pci_regs[0x42] = val & ((mystique->type == MGA_G200) ? 0x5f : 0x1f);
+            if (mystique->rom && (mystique->type < MGA_G100))
+                mga_rom_write_enable(mystique->rom, val & 0x10); /* Beige: eepromwt */
             break;
         case 0x43:
             if (!mystique->has_rom) {
@@ -11495,11 +11518,11 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
             if (val & 0x40) {
                 if (mystique->pci_regs[0x30] & 0x01) {
                     uint32_t biosaddr = (mystique->pci_regs[0x32] << 16) | (mystique->pci_regs[0x33] << 24);
-                    mem_mapping_set_addr(&mystique->bios_rom.mapping, biosaddr, (mystique->type == MGA_G100) ? 0x10000 : 0x8000);
+                    mga_rom_map(mystique->rom, biosaddr, mystique->rom_window);
                 } else
-                    mem_mapping_disable(&mystique->bios_rom.mapping);
+                    mga_rom_map(mystique->rom, 0, 0);
             } else
-                mem_mapping_set_addr(&mystique->bios_rom.mapping, 0x000c0000, (mystique->type == MGA_G100) ? 0x10000 : 0x8000);
+                mga_rom_map(mystique->rom, 0x000c0000, (mystique->type == MGA_G100) ? 0x10000 : 0x8000);
             break;
 
         case 0x4c:
@@ -11531,12 +11554,18 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
         case 0x51:
         case 0x52:
         case 0x53:
-            /* Beige: OPTION2 (G200), its defined bits. */
+            /* Beige: OPTION2 (G100, G200), its defined bits. */
             if (mystique->type == MGA_G200) {
                 static const uint8_t option2_mask[4] = { 0x00, 0xf1, 0x3b, 0x00 };
 
                 mystique->pci_regs[addr] = val & option2_mask[addr & 3];
+            } else if (mystique->type == MGA_G100) {
+                static const uint8_t g100_option2_mask[4] = { 0x0f, 0x71, 0x00, 0x00 };
+
+                mystique->pci_regs[addr] = val & g100_option2_mask[addr & 3];
             }
+            if ((addr == 0x51) && mystique->rom && (mystique->type >= MGA_G100))
+                mga_rom_write_enable(mystique->rom, val & 0x01); /* eepromwt */
             break;
 
         case 0xe0:
@@ -11613,6 +11642,24 @@ mystique_vin_vram_access(void *priv, uint32_t addr, int write)
         mga_gpu_access(mystique->gpu, addr, write);
 }
 
+/* Beige: the chip each card's BIOS is in, as seen on real cards. */
+static int
+mystique_rom_chip(const mystique_t *mystique)
+{
+    switch (mystique->type) {
+        case MGA_2064W:
+            return MGA_ROM_M28F512;
+        case MGA_2164W:
+            return mystique->is_agp ? MGA_ROM_AM28F512 : MGA_ROM_AT29C257;
+        case MGA_1064SG:
+            return MGA_ROM_M28F256;
+        case MGA_1164SG:
+            return MGA_ROM_TMS28F010B;
+        default: /* G100, G200 */
+            return MGA_ROM_35560;
+    }
+}
+
 static void *
 mystique_init(const device_t *info)
 {
@@ -11647,10 +11694,7 @@ mystique_init(const device_t *info)
         romfn = NULL;
 
     if (romfn != NULL) {
-        if (mystique->type == MGA_G100)
-            rom_init(&mystique->bios_rom, romfn, 0xc0000, 0x10000, 0xffff, 0, MEM_MAPPING_EXTERNAL);
-        else
-            rom_init(&mystique->bios_rom, romfn, 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
+        rom_init(&mystique->bios_rom, romfn, 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
         mem_mapping_disable(&mystique->bios_rom.mapping);
     }
 
@@ -11721,6 +11765,16 @@ mystique_init(const device_t *info)
                     NULL, 0, mystique);
     mem_mapping_disable(&mystique->iload_mapping);
 
+    /* Beige: the BIOS sits in a chip that Matrox's update programs rewrite. Its window comes
+       after the frame buffer's above, and so wins over it. */
+    if (romfn != NULL) {
+        mystique->rom        = mga_rom_init(mystique_rom_chip(mystique), info->internal_name,
+                                            mystique->bios_rom.rom, mystique->bios_rom.sz);
+        mystique->rom_window = ((mystique->type == MGA_1064SG) || ((mystique->type == MGA_2164W) && !mystique->is_agp)) ? 0x8000 : 0x10000;
+        if (mystique->type == MGA_2064W)
+            mga_rom_protect(mystique->rom, device_get_config_int("bios_protect"));
+    }
+
     /* Beige: an on-board AGP chip (MiTAC 6110Zu's G200) sits behind the AGP bridge too. */
     if (info->flags & DEVICE_AGP)
         pci_add_card(PCI_ADD_AGP, mystique_pci_read, mystique_pci_write, mystique, &mystique->pci_slot);
@@ -11731,10 +11785,10 @@ mystique_init(const device_t *info)
     mystique->pci_regs[0x06] = 0x80;
     mystique->pci_regs[0x07] = 0 << 1;
     if (romfn != NULL) {
-        mystique->pci_regs[0x2c] = mystique->bios_rom.rom[0x7ff8];
-        mystique->pci_regs[0x2d] = mystique->bios_rom.rom[0x7ff9];
-        mystique->pci_regs[0x2e] = mystique->bios_rom.rom[0x7ffa];
-        mystique->pci_regs[0x2f] = mystique->bios_rom.rom[0x7ffb];
+        mystique->pci_regs[0x2c] = mga_rom_data(mystique->rom)[0x7ff8];
+        mystique->pci_regs[0x2d] = mga_rom_data(mystique->rom)[0x7ff9];
+        mystique->pci_regs[0x2e] = mga_rom_data(mystique->rom)[0x7ffa];
+        mystique->pci_regs[0x2f] = mga_rom_data(mystique->rom)[0x7ffb];
 
         /* Beige: the G200 AGP card's BIOS comes from a board whose system BIOS writes
            SUBSYSID itself (its 7FF8h is 0): the card gets Matrox's own ID for an
@@ -11871,6 +11925,8 @@ mystique_close(void *priv)
     free(mystique->gpu_snap);
     free(mystique->gpu_spans);
 
+    mga_rom_close(mystique->rom); /* Beige */
+
     vgacore_close(&mystique->svga); /* Beige */
     svga_close(&mystique->svga);
 
@@ -11962,6 +12018,18 @@ static const device_config_t mystique_config[] = {
             { .description = "8 MB", .value = 8 },
             { .description = ""                 }
         },
+        .bios           = { { 0 } }
+    },
+    /* Beige: the switch that keeps BIOS update programs from writing the flash chip */
+    {
+        .name           = "bios_protect",
+        .description    = "BIOS protection switch",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
     { .name = "", .description = "", .type = CONFIG_END }

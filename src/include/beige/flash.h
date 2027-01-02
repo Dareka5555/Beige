@@ -50,6 +50,8 @@ extern void     sst_flash_map(sst_t *dev, struct _mem_mapping_ *mapping, uint32_
 extern void     sst_flash_remap(sst_t *dev, struct _mem_mapping_ *mapping, uint32_t base, uint32_t size);
 extern void     sst_flash_write(sst_t *dev, uint32_t addr, uint8_t val);
 extern void     sst_flash_set_write_protect(sst_t *dev, int protect);
+extern uint8_t  sst_flash_read(sst_t *dev, uint32_t addr);
+extern uint8_t *sst_flash_get_data(sst_t *dev);
 extern uint32_t sst_flash_get_size(const sst_t *dev);
 extern void     sst_flash_set_fwh_gpi(uint8_t gpi);
 
@@ -119,6 +121,9 @@ extern void        catalyst_flash_reset(catalyst_t *dev);
 extern void        catalyst_flash_map(catalyst_t *dev, struct _mem_mapping_ *mapping, uint32_t base, uint32_t size);
 extern void        catalyst_flash_remap(catalyst_t *dev, struct _mem_mapping_ *mapping, uint32_t base, uint32_t size);
 extern void        catalyst_flash_set_write_protect(catalyst_t *dev, int protect);
+extern uint8_t     catalyst_flash_read(catalyst_t *dev, uint32_t addr);
+extern void        catalyst_flash_write(catalyst_t *dev, uint32_t addr, uint8_t val);
+extern uint8_t    *catalyst_flash_get_data(catalyst_t *dev);
 extern uint32_t    catalyst_flash_get_size(const catalyst_t *dev);
 
 /* For a board that drives some of the boot BIOS chip's address lines itself,
@@ -128,6 +133,10 @@ extern void catalyst_flash_bios_set_addr_lines(void *priv, uint32_t mask, uint32
 extern const device_t amd_am28f010_flash_device;
 extern const device_t catalyst_flash_device;
 extern const device_t catalyst_28f020_flash_device;
+extern const device_t amd_am28f512_flash_device;
+extern const device_t st_m28f512_flash_device;
+extern const device_t st_m28f256_flash_device;
+extern const device_t ti_tms28f010b_flash_device;
 
 /*
  * Intel 28F001BX/28F002BX/28F004BX boot block chips and their Micron
@@ -160,6 +169,8 @@ extern void sst_set_top_swap(int enable);
 
 extern const device_t sst_flash_29ee010_device;
 extern const device_t sst_flash_29ee020_device;
+
+extern const device_t atmel_flash_at29c256_device;
 
 extern const device_t winbond_flash_w29c512_device;
 extern const device_t winbond_flash_w29c010_device;
