@@ -636,6 +636,9 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
   drives. Protocol message `ShowWindow` raises a running machine's window on every platform. The manager gives its light/dark choice to its machines
   (environment `BEIGE_MANAGER_COLOR_SCHEME` at the start, a message when it changes); a machine with a `color_scheme` of its own keeps it. Add existing is the
   wizard (`VMManagerAddMachine::Kind::Existing`).
+- ROM folders: `rom_add_path()` adds a searched folder, `rom_add_user_path()` the system's own one for this user, which "No ROMs found" names
+  (`rom_get_user_path()`: `--rompath`'s, a portable copy's own, else that one). A change of `plat_init_rom_paths()` also goes in README.md's table,
+  `tools/clau-roms-text.sh` (ROMS.txt in the Windows, Linux and macOS packages) and `tools/haiku-package.sh`.
 - Translations: a text in `tr()` or a `.ui` shows in English until it is in `src/qt/languages/beige.pot` and the `.po` files (nothing extracts it automatically), so a
   change that adds one adds it there too, in every language. Counts use `tr("%n machine(s)", "", count)`, with one form per `Plural-Forms` in each file; en-US and
   en-GB need those as well. A fixed width for a label must fit the longest translation. Older texts outside the VM Manager, Settings and Preferences (menus,
@@ -2025,7 +2028,9 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
   `NEW_DYNAREC=OFF` must be reconfigured. Releases up to 2.1.5.1 (Xeon3D/86Box-Next) used the old one.
 - Haiku (2026-11-16, from the Haiku work on the 86Box fork, Xeon3D/86Box `haiku-release`): two builds for
   Haiku R1/beta6 x86_64 -- Qt (`-D QT=ON -D USE_QT6=ON`, package `beige`) and a native Be API UI
-  (`-D HAIKU_NATIVE=ON`, `src/haiku/`, package `beige_native`; they conflict, both install /bin/Beige). The native
+  (`-D HAIKU_NATIVE=ON`, `src/haiku/`, package `beige_native`). Both can be installed together since
+  2027-01-02: Qt is `apps/Beige/Beige`, `/bin/Beige`, "Beige" in the Deskbar; native is `apps/Beige Native/Beige Native`,
+  `/bin/Beige_native`, "Beige Native" (`tools/haiku-package.sh` renames the program; no file may be in both). The native
   UI was written against upstream's newer 86Box and uses Beige's `runctl.c` (its stand-in `haiku_runctl.cpp` is gone since
   2026-12-07) and the platform files of `src/sdl` and `src/plat` (`HAIKU_NATIVE_PATHS` leaves out what
   `src/haiku` has itself). Since 2026-12-22 it has what the Qt UI has (USB, PCMCIA, modems, Guest Tools, I/O boards,
@@ -2045,7 +2050,8 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
   only on a Haiku rebuilt with `Docs\doc\haiku-keyboard-grab.patch`, see Xeon3D/Haiku-grab-patcher) so Haiku's own
   shortcuts reach the guest; the native UI otherwise unassigns the Command keys (Preferences > Input picks). Build
   and package with `tools/haiku-vm-build.sh` (a local Haiku VM, QEMU/KVM in WSL; releases: `tools/haiku-release.sh`); `tools/haiku-package.sh`
-  runs inside it. Icon: `src/haiku/Beige.rdef`, traced from the 32x32 PNG by `src/haiku/png2hvif.py`.
+  runs inside it. Icon: `src/haiku/Beige.rdef`, by `src/haiku/png2hvif.py`: a large drawing traced from a 32x32 PNG and, below 30 pixels,
+  `SMALL` from that script (level of detail); after a change there run it on the `.rdef` itself.
 - CI: `release.yml` (below) and `tests.yml` run by hand; upstream's `cmake_*`/`codeql_*` workflows were deleted on
   2026-11-11. Only `weekly.yml` runs by itself (owner, 2026-12-31): every Saturday it builds what is on GitHub's `master`,
   unless nothing is new, as a pre-release on tag `weekly-YYYY-MM-DD` with a development title bar (`SLUG=Weekly-*` leaves
@@ -2328,8 +2334,8 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
     2D/DirectDraw driver, its video overlay, (phase 3) pre-transformed Celsius 3D and the tile regions. Cards `nv10_geforce256_agp`
     (10DE:0100, SDR: Leadtek WinFast V03.02.2000 (default), ABIT Siluro, ELSA ERAZOR X 7.06 ASN/PSN -- the PSN
     image differs only in its subsystem ID) and `nv10_geforce_ddr_agp` (0101h: ELSA ERAZOR X2 7.02/7.05), 32/64 MB,
-    PCI revision 10h. PMC_BOOT_0 is 010n00B1h (chip 10h, device
-    id bits 17:16, mask B1); the straps (PEXTDEV_BOOT_0) have AGP 4x/sideband/fast writes at bits 9/10/11,
+    PCI revision 10h. PMC_BOOT_0 is 010n00A3h (chip 10h, device
+    id bits 17:16, mask A3, as a real GeForce DDR reads); the straps (PEXTDEV_BOOT_0) have AGP 4x/sideband/fast writes at bits 9/10/11,
     DISABLED when set, 17:16 the BAR1 size (128 MB here), OVERWRITE at bit 31 (value 15:0; `nv4_straps_cur()`);
     the AGP status adds FW (bit 4) and the command register keeps FW_ENABLE. PFB is a register file
     (`pfb_nv10[]`, 100000h-1003FFh): CFG0 bit 0 the DDR flag, 10020Ch the memory size in bytes (as nouveau and
@@ -2347,16 +2353,15 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
     12:2, subchannel 18:16, channel 24:20 (`nv4_trapped_addr()`). Its 2D classes are the TNT's renumbered
     (`nv4_class_alias()`, `NV4_GR_CLASS()`: 62h=42h, 93h=53h, 9Fh=5Fh, 94h/95h=54h/55h, 88h=38h, 8Ah=65h,
     89h/63h=77h). Cursor: the driver sets PCRTC_CURSOR (60080Ch, address) and CURSOR_CONFIG (600810h; bit 8
-    in the framebuffer, 16 64x64, 28 alpha blend). An NV10 cursor set up there is 32-bit A8R8G8B8 when CUR_BPP
-    (bit 12) is set, or on a 32 bpp display with PRAMDAC_GENERAL_CONTROL bit 12 (ALT_MODE) set; else 16-bit
-    A1R5G5B5 (`nv4_cursor_bpp()`; inferred, 2026-11-25). Both drivers' resource managers (21.83 nvcore.vxd,
+    in the framebuffer, 16 64x64, 28 alpha blend). An NV10 cursor set up there is 16-bit A1R5G5B5, or
+    32-bit A8R8G8B8 with CUR_BPP (bit 12) set (`nv4_cursor_bpp()`). 21.83 (Win9x) writes 32-bit images only when
+    PMC_BOOT_0 says mask B (`nvdisp.drv`): with the B1h used until 2027-01-02 it did, without CUR_BPP, and its
+    pointer was two half-size copies at 16 bpp. Both drivers' resource managers (21.83 nvcore.vxd,
     45.23 nv4_mini.sys) share one cursor routine: CUR_BPP and GENERAL_CONTROL bit 29 only on chips past the NV10,
-    so a GeForce 256 always gets 02000100h (32x32) or 04010100h (64x64). 21.83 at 32 bpp sets ALT_MODE and
-    writes ARGB images; 45.23 at 32 bpp clears it and writes A1R5G5B5 ones, and at 16 bpp (ALT_MODE = 565:
-    the Bubble demo, 64x64) writes A1R5G5B5 too -- each read as 32-bit showed as two half-size copies.
+    so a GeForce 256 always gets 02000100h (32x32) or 04010100h (64x64).
     Shown (`nv4_cursor_shown()`) by CR31 bit 0, as on the TNT, or by CURSOR_CONFIG bit 0: 71.84 (Win9x) leaves
     CR31 at 0 and uses that bit alone, clearing it while Windows draws the pointer itself (dragging an icon).
-    21.83 at 16 bpp is unchecked. GENERAL_CONTROL keeps only bits 11131131h of a write (bits 29/30 dropped);
+    GENERAL_CONTROL keeps only bits 11131131h of a write (bits 29/30 dropped);
     `Reports\GeForce 256 launch demos 2026-11-25.md`. Also 2026-11-25: cube map faces clamp at their edges
     whatever the address mode (`nv10_cel_tex()`; inferred: Crystal Ball sets wrap and drew dotted face seams).
     A PCRTC_START write with PCRTC_CONFIG bit 0 clear takes effect at once (`nv4_flip()`): svga loads the next

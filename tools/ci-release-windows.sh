@@ -7,7 +7,7 @@
 #
 # Git Bash, with MSYS2 UCRT64 (qt6-static and the packages CLAUDE.md lists)
 # in C:\msys64.  Builds a static Qt Beige.exe with build number <last> + 1
-# and writes Beige-Windows-64-$SLUG.zip (Beige.exe, COPYING) in the checkout.
+# and writes Beige-Windows-64-$SLUG.zip (Beige.exe, COPYING, ROMS.txt) in the checkout.
 # The job limit (default 6) is for a run on the owner's PC, where other
 # sessions work too (ground rules).
 set -eu
@@ -49,6 +49,7 @@ rm -rf dist "$d.zip"
 mkdir -p "dist/$d"
 strip -o "dist/$d/Beige.exe" build-release/src/Beige.exe
 cp COPYING "dist/$d/"
+sh tools/clau-roms-text.sh windows | sed 's/$/\r/' > "dist/$d/ROMS.txt"
 
 # It must start: --list-hardware writes the devices compiled in and exits.
 rm -rf build-release/smoke

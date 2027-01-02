@@ -49,6 +49,8 @@ extern rom_path_t asset_paths;
 extern void asset_add_path(const char *path);
 
 extern void rom_add_path(const char *path);
+extern void rom_add_user_path(const char *path);
+extern void rom_get_user_path(char *dest, size_t size);
 
 extern uint8_t  rom_read(uint32_t addr, void *priv);
 extern uint16_t rom_readw(uint32_t addr, void *priv);

@@ -13,7 +13,9 @@
 #include <beige/beige.h>
 #include <beige/keyboard.h>
 #include <beige/mouse.h>
+#include <beige/mem.h>
 #include <beige/plat.h>
+#include <beige/rom.h>
 #include <beige/runctl.h>
 #include <beige/thread.h>
 #include <beige/timer.h>
@@ -299,7 +301,12 @@ main(int argc, char **argv)
     if (ret == 0)
         return headless ? 1 : 0; /* a controlling program needs to know */
     if (!pc_init_roms()) {
-        ui_msgbox_header(MBX_FATAL, "No ROMs found.", EMU_NAME " could not find any usable ROM images.\n\nPlease download a ROM set and extract it into the \"roms\" directory.");
+        char folder[1024];
+        char text[2048];
+        rom_get_user_path(folder, sizeof(folder));
+        snprintf(text, sizeof(text), EMU_NAME " could not find any usable ROM images.\n\n"
+                 "Please download a ROM set from " EMU_ROMS_URL " and extract it into this folder:\n\n%s", folder);
+        ui_msgbox_header(MBX_FATAL, "No ROMs found.", text);
         SDL_Quit();
         return 6;
     }

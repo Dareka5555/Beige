@@ -62,7 +62,9 @@ extern "C" {
 #include <beige/beige.h>
 #include <beige/hostspeed.h>
 #include <beige/config.h>
+#include <beige/mem.h>
 #include <beige/plat.h>
+#include <beige/rom.h>
 #include <beige/ui.h>
 #include <beige/video.h>
 #include <beige/gdbstub.h>
@@ -667,14 +669,17 @@ main(int argc, char *argv[])
 #endif
 
     if (!pc_init_roms()) {
+        char rom_folder[1024];
+        rom_get_user_path(rom_folder, sizeof(rom_folder));
+        const QString folder = QDir::toNativeSeparators(QString::fromUtf8(rom_folder));
         if (headless) {
             fprintf(stderr, "%s could not find any usable ROM images. Download a ROM set from %s "
-                            "and extract it into the \"roms\" directory, or give its path with --rompath.\n",
-                    EMU_NAME, EMU_ROMS_URL);
+                            "and extract it into \"%s\", or give its path with --rompath.\n",
+                    EMU_NAME, EMU_ROMS_URL, folder.toLocal8Bit().constData());
             return 6;
         }
         QMessageBox fatalbox(QMessageBox::Icon::Critical, QObject::tr("No ROMs found"),
-                             QObject::tr("%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into the \"roms\" directory.").arg(EMU_NAME, EMU_ROMS_URL),
+                             QObject::tr("%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into this folder:\n\n%3").arg(EMU_NAME, EMU_ROMS_URL, folder.toHtmlEscaped()).replace("\n", "<br>"),
                              QMessageBox::Ok);
         fatalbox.setTextFormat(Qt::TextFormat::RichText);
         fatalbox.exec();

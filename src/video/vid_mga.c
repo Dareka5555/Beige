@@ -41,6 +41,7 @@
 #include <beige/vid_mga_gpu.h>
 #include <beige/vid_mga_g200_3d.h> /* Beige: the G200's 3D pixels and triangle setup */
 #include <beige/vid_tv.h>
+#include <beige/vid_mga_bios.h>
 #include <beige/vid_mga_rom.h>
 #include <beige/vid_mga_rrg.h> /* Beige: VIN port, CODEC interface, Rainbow Runner G */
 #include <beige/vid_svga_render.h>
@@ -11694,7 +11695,18 @@ mystique_init(const device_t *info)
         romfn = NULL;
 
     if (romfn != NULL) {
-        rom_init(&mystique->bios_rom, romfn, 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
+        /* Beige: another BIOS version, which fills the card's chip (the 128 KB chip's two halves
+           are the same). Without its file the card has its own BIOS. */
+        const char *bios   = device_get_config_bios("bios");
+        const char *biosfn = device_get_bios_file(info, bios, 0);
+        int         romsz  = 0x8000;
+
+        if ((biosfn != NULL) && rom_present(biosfn)) {
+            romfn = biosfn;
+            romsz = MIN(device_get_bios_file_size(info, bios), 0x10000);
+        }
+
+        rom_init(&mystique->bios_rom, romfn, 0xc0000, romsz, romsz - 1, 0, MEM_MAPPING_EXTERNAL);
         mem_mapping_disable(&mystique->bios_rom.mapping);
     }
 
@@ -12004,6 +12016,7 @@ mystique_force_redraw(void *priv)
 
 static const device_config_t mystique_config[] = {
   // clang-format off
+    MGA_BIOS_OPTION(MGA_BIOS_LIST_MILLENNIUM),
     {
         .name           = "memory",
         .description    = "Memory size",
@@ -12039,6 +12052,41 @@ static const device_config_t mystique_config[] = {
 /* Beige: the Mystique's, with its 3D on the host GPU (the Millennium has no 3D) */
 static const device_config_t mystique_3d_config[] = {
   // clang-format off
+    MGA_BIOS_OPTION(MGA_BIOS_LIST_MYSTIQUE),
+    {
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 8,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "2 MB", .value = 2 },
+            { .description = "4 MB", .value = 4 },
+            { .description = "8 MB", .value = 8 },
+            { .description = ""                 }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "gpu_raster",
+        .description    = "Draw 3D on the host GPU (Vulkan)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+  // clang-format on
+};
+
+static const device_config_t mystique_220_config[] = {
+  // clang-format off
+    MGA_BIOS_OPTION(MGA_BIOS_LIST_MYSTIQUE_220),
     {
         .name           = "memory",
         .description    = "Memory size",
@@ -12072,6 +12120,41 @@ static const device_config_t mystique_3d_config[] = {
 
 static const device_config_t millennium_ii_config[] = {
   // clang-format off
+    MGA_BIOS_OPTION(MGA_BIOS_LIST_MILLENNIUM_II),
+    {
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 8,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "4 MB", .value =  4 },
+            { .description =  "8 MB", .value =  8 },
+            { .description = "16 MB", .value = 16 },
+            { .description = ""                   }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "gpu_raster",
+        .description    = "Draw 3D on the host GPU (Vulkan)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+  // clang-format on
+};
+
+static const device_config_t millennium_ii_agp_config[] = {
+  // clang-format off
+    MGA_BIOS_OPTION(MGA_BIOS_LIST_MILLENNIUM_II_AGP),
     {
         .name           = "memory",
         .description    = "Memory size",
@@ -12106,6 +12189,7 @@ static const device_config_t millennium_ii_config[] = {
 #ifdef USE_G100
 static const device_config_t g100_config[] = {
   // clang-format off
+    MGA_BIOS_OPTION(MGA_BIOS_LIST_PRODUCTIVA_G100),
     {
         .name           = "memory",
         .description    = "Memory size",
@@ -12250,6 +12334,7 @@ static const device_config_t g200_config[] = {
 /* Beige: the add-in G200 card, with the Rainbow Runner G connectors */
 static const device_config_t g200_agp_config[] = {
   // clang-format off
+    MGA_BIOS_OPTION(MGA_BIOS_LIST_MGA_G200_AGP),
     {
         .name           = "memory",
         .description    = "Memory size",
@@ -12521,7 +12606,7 @@ const device_t mystique_220_device = {
     .available     = mystique_220_available,
     .speed_changed = mystique_speed_changed,
     .force_redraw  = mystique_force_redraw,
-    .config        = mystique_3d_config
+    .config        = mystique_220_config
 };
 
 const device_t millennium_ii_device = {
@@ -12549,7 +12634,7 @@ const device_t millennium_ii_agp_device = {
     .available     = millennium_ii_agp_available,
     .speed_changed = mystique_speed_changed,
     .force_redraw  = mystique_force_redraw,
-    .config        = millennium_ii_config
+    .config        = millennium_ii_agp_config
 };
 
 #ifdef USE_G100

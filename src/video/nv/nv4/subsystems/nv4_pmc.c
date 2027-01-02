@@ -45,15 +45,17 @@
    field.
 
    The NV10 uses the later layout (0x01n000<mask>): chip 10h in 27:20,
-   the low device id bits in 17:16, the mask revision (A1, A2, B1, B2)
-   in 7:0. PCI revision 10h is mask B. */
+   the low device id bits in 17:16, the mask revision in 7:0. A real
+   GeForce DDR reads 010100A3h (a nouveau log from 2010); cards have PCI
+   revision 10h. NVIDIA's 21.83 (Win9x) uses 32-bit cursor images on
+   mask B only, which the NV10 cannot show. */
 static uint32_t
 nv4_pmc_boot_0(const nv4_t *nv4)
 {
     uint32_t boot = 0x20004000 | (nv4->board->revision & 0x0f);
 
     if (nv4->chip == NV4_CHIP_NV10)
-        return 0x01000000 | ((nv4->board->device_id & 3u) << 16) | ((nv4->board->revision >= 0x10) ? 0xb1 : 0xa1);
+        return 0x010000a3 | ((nv4->board->device_id & 3u) << 16);
 
     if (nv4->chip == NV4_CHIP_TNT2)
         boot |= 0x00100000;

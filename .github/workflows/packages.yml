@@ -163,6 +163,7 @@ jobs:
           mkdir package
           ditto dist/Beige.app package/Beige.app
           cp COPYING package/
+          sh tools/clau-roms-text.sh macos > package/ROMS.txt
           cp "$(brew --prefix molten-vk)/LICENSE" package/MoltenVK-LICENSE.txt || true
           (cd package && ditto -c -k --sequesterRsrc . "../Beige-macOS-arm64-$SLUG.zip")
       - uses: actions/upload-artifact@v5

@@ -55,7 +55,18 @@ Getting Beige
 
 Builds are on the [releases page](https://github.com/BeigeEmu/Beige/releases): Windows x64, Linux x86_64 (AppImage), macOS arm64 and Haiku x86_64. The Windows build is static: one `Beige.exe`, no DLLs.
 
-The ROMs are not included: get [the Beige ROM set](https://github.com/BeigeEmu/Beige-romset) and put it in a folder named `roms` next to the program.
+### The ROMs
+
+The ROMs are not included. Get [the Beige ROM set](https://github.com/BeigeEmu/Beige-romset) and extract it into your system's folder, creating it if it is not there, so that `machines`, `video` and the set's other folders are directly in it:
+
+| System | For you | For every user |
+|---|---|---|
+| **Windows** | `%LOCALAPPDATA%\Beige\roms` | `%PROGRAMDATA%\Beige\roms` |
+| **Linux** | `~/.local/share/Beige/roms` | `/usr/local/share/Beige/roms` |
+| **macOS** | `~/Library/Application Support/Beige/roms` | `/Library/Application Support/Beige/roms` |
+| **Haiku** | `/boot/home/config/non-packaged/data/Beige/roms` | `/boot/system/non-packaged/data/Beige/roms` |
+
+A folder named `roms` next to the program (next to the AppImage or `Beige.app`) works too, but not for an installed Haiku package, whose folder can't be written to. Linux and Haiku tell upper from lower case. When Beige finds no ROMs, its message names the folder to use.
 
 Building Beige
 --------------

@@ -14,7 +14,8 @@
 # requirement.
 #
 # The Qt build is packaged as "beige", the native Be API build as
-# "beige_native". Both install /bin/Beige, so they conflict with each other.
+# "beige_native". Each has a program name, folder, command and Deskbar entry of
+# its own, so both can be installed together: no file may be in both packages.
 
 set -euo pipefail
 
@@ -27,8 +28,8 @@ out=${3:-$PWD/dist}
 src=$(cd "$(dirname "$0")/.." && pwd)
 
 case $variant in
-    qt)     pkg=beige;        other=beige_native; ui="Qt 6 user interface" ;;
-    native) pkg=beige_native; other=beige;        ui="native Haiku (Be API) user interface" ;;
+    qt)     pkg=beige;        app=Beige;          cmd=Beige;        ui="Qt 6 user interface" ;;
+    native) pkg=beige_native; app="Beige Native"; cmd=Beige_native; ui="native Haiku (Be API) user interface" ;;
     *)      die "variant must be qt or native" ;;
 esac
 
@@ -56,7 +57,7 @@ trap 'rm -rf "$work"' EXIT
 
 # --- dependencies ---------------------------------------------------------
 requires=()
-declare -A seen=()
+declare -A seen=() atleast=()
 for lib in $(objdump -p "$bin" | awk '$1 == "NEEDED" { print $2 }'); do
     file=
     for dir in /boot/system/lib /boot/system/develop/lib; do
@@ -72,24 +73,30 @@ for lib in $(objdump -p "$bin" | awk '$1 == "NEEDED" { print $2 }'); do
     if [ -z "${seen[$name]:-}" ]; then
         seen[$name]=1
         requires+=("$name")
+        # A program built with a newer GCC does not start with an older
+        # libstdc++ ("CXXABI_1.3.15 not found"), so its version counts.
+        if [ "$name" = gcc_syslibs ]; then
+            libver=${owner#*-}
+            atleast[$name]=${libver%-*}
+        fi
     fi
 done
 # The Haiku it was built on is the oldest it is sure to run on: a build made on
 # a nightly can use symbols that the last beta doesn't have.
 haiku=$(catattr -d SYS:PACKAGE "$(readlink -f /boot/system/lib/libbe.so)" | sed 's/^haiku-//; s/-[0-9]*$//')
 [ -n "$haiku" ] || die "could not read Haiku's version"
-echo "==> $pkg $version-$pkgrev for Haiku $haiku or newer, requires: ${requires[*]:-(base system only)}"
+echo "==> $pkg $version-$pkgrev for Haiku $haiku or newer, requires: ${requires[*]:-(base system only)}${atleast[gcc_syslibs]:+ (gcc_syslibs ${atleast[gcc_syslibs]} or newer)}"
 
 # --- package contents -----------------------------------------------------
 root=$work/root
-mkdir -p "$root/apps/Beige" "$root/bin" "$root/data/deskbar/menu/Applications" \
+mkdir -p "$root/apps/$app" "$root/bin" "$root/data/deskbar/menu/Applications" \
          "$root/documentation/packages/$pkg"
-cp "$bin" "$root/apps/Beige/Beige"
+cp "$bin" "$root/apps/$app/$app"
 # The icon and signature attributes, from the resources the build added.
-mimeset -f "$root/apps/Beige/Beige"
-strip "$root/apps/Beige/Beige"
-ln -s ../apps/Beige/Beige "$root/bin/Beige"
-ln -s ../../../../apps/Beige/Beige "$root/data/deskbar/menu/Applications/Beige"
+mimeset -f "$root/apps/$app/$app"
+strip "$root/apps/$app/$app"
+ln -s "../apps/$app/$app" "$root/bin/$cmd"
+ln -s "../../../../apps/$app/$app" "$root/data/deskbar/menu/Applications/$app"
 cp "$src/COPYING" "$root/documentation/packages/$pkg/"
 
 zipnote=
@@ -104,16 +111,28 @@ Beige $version for Haiku $arch, $ui
 Built from commit $commit (https://github.com/BeigeEmu/Beige).
 
 Beige needs its ROM set, which isn't included. Get it from
-https://github.com/BeigeEmu/Beige-romset and put the files in
+https://github.com/BeigeEmu/Beige-romset and extract it into this folder
+(create it if it is not there; upper and lower case matter):
 
-    ~/config/non-packaged/data/Beige/roms
+    /boot/home/config/non-packaged/data/Beige/roms
 
-or in a "roms" folder next to the Beige binary.
+so that "machines", "video" and the set's other folders are directly in it.
+For every user of the system, this one works too:
 
-The .hpkg installs Beige in /boot/system/apps/Beige, adds it to the Deskbar
-menu and pulls in the libraries it needs. Install it with
+    /boot/system/non-packaged/data/Beige/roms
+
+The folder Beige is installed in can't be written to, so a "roms" folder next
+to the program works only for a copy outside a package.
+
+The .hpkg installs Beige in "/boot/system/apps/$app", adds it to the Deskbar
+menu as "$app", with the command "$cmd" for the Terminal, and pulls in the
+libraries it needs. Install it with
 
     pkgman install ./$pkg-$version-$pkgrev-$arch.hpkg
+
+The Qt package (beige) and the native one (beige_native) can be installed
+together. They share their settings, ROMs and machines: don't run the same
+machine in both at once.
 
 ${zipnote}Keyboard capture: while the mouse is captured, the system shortcuts
 (Command+F-keys, Ctrl+Tab and so on) go to the emulated machine when the
@@ -129,7 +148,9 @@ cp "$readme" "$root/documentation/packages/$pkg/"
     echo "architecture $arch"
     echo "summary \"Emulator of x86-based machines ($ui)\""
     echo "description \"Beige is a low-level emulator of x86-based PCs from 1981 to the"
-    echo "early 2000s. This build uses the $ui. Built from commit $commit.\""
+    echo "early 2000s. This build uses the $ui. Built from commit $commit."
+    echo "The ROM set is not included: get it from https://github.com/BeigeEmu/Beige-romset and"
+    echo "extract it into /boot/home/config/non-packaged/data/Beige/roms.\""
     echo "packager \"Xeon3D\""
     echo "vendor \"BeigeEmu\""
     # 88emu (the Sound Canvas, SOUNDCANVAS=ON by default) is GPLv3, so the build is.
@@ -138,15 +159,12 @@ cp "$readme" "$root/documentation/packages/$pkg/"
     echo "urls { \"https://github.com/BeigeEmu/Beige\" }"
     echo "provides {"
     echo "    $pkg = $version"
-    echo "    cmd:Beige = $version"
-    echo "    app:Beige = $version"
+    echo "    cmd:$cmd = $version"
+    echo "    app:$cmd = $version"
     echo "}"
     echo "requires {"
     echo "    haiku >= $haiku"
-    for r in "${requires[@]}"; do echo "    $r"; done
-    echo "}"
-    echo "conflicts {"
-    echo "    $other"
+    for r in "${requires[@]}"; do echo "    $r${atleast[$r]:+ >= ${atleast[$r]}}"; done
     echo "}"
 } > "$work/.PackageInfo"
 
@@ -161,7 +179,7 @@ echo "==> $hpkg"
 
 zipdir=$work/zip/Beige
 mkdir -p "$zipdir"
-cp "$root/apps/Beige/Beige" "$src/COPYING" "$readme" "$zipdir/"
+cp "$root/apps/$app/$app" "$src/COPYING" "$readme" "$zipdir/"
 zip=$out/Beige-Haiku-$variant-$version-$arch.zip
 rm -f "$zip"
 (cd "$work/zip" && zip -qry "$zip" Beige)

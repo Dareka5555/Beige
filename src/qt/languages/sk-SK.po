@@ -894,8 +894,8 @@ msgstr "Páskové obrazy"
 msgid "Image %1"
 msgstr "Obraz %1"
 
-msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into the \"roms\" directory."
-msgstr "%1 nenašiel žiadne použiteľné imidž pamätí ROM.\n\n<a href=\"%2\">Stiahnite</a> sadu obrazov ROM a extrahujte ju do zložky \"roms\"."
+msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into this folder:\n\n%3"
+msgstr "%1 nenašiel žiadne použiteľné obrazy pamätí ROM.\n\n<a href=\"%2\">Stiahnite</a> sadu obrazov ROM a extrahujte ju do tohto priečinka:\n\n%3"
 
 msgid "(empty)"
 msgstr "(prázdne)"

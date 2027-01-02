@@ -57,28 +57,29 @@ rom_log(const char *fmt, ...)
 #    define rom_log(fmt, ...)
 #endif
 
-static void
+/* Returns the folder as the list holds it, or NULL. */
+static const char *
 add_path(rom_path_t *list, const char *path)
 {
     if (!path || !*path)
-        return;
+        return NULL;
 
     rom_path_t *rom_path = calloc(1, sizeof(rom_path_t));
     if (!rom_path)
-        return;
+        return NULL;
 
     if (!path_abs((char *) path)) {
         plat_getcwd(rom_path->path, sizeof(rom_path->path) - 1);
         if (!rom_path->path[0]) {
             free(rom_path);
-            return;
+            return NULL;
         }
     }
 
     if (!path_join(rom_path->path, sizeof(rom_path->path), rom_path->path, path) ||
         !path_join(rom_path->path, sizeof(rom_path->path), rom_path->path, "")) {
         free(rom_path);
-        return;
+        return NULL;
     }
     path_normalize(rom_path->path);
 
@@ -88,7 +89,7 @@ add_path(rom_path_t *list, const char *path)
             /* Check for duplicates. */
             if (!strcmp(list->path, rom_path->path)) {
                 free(rom_path);
-                return;
+                return list->path;
             }
             if (list->next == NULL)
                 break;
@@ -97,17 +98,54 @@ add_path(rom_path_t *list, const char *path)
 
         /* Add the new entry. */
         list->next = rom_path;
-    } else {
-        /* Set path on the first entry. */
-        memcpy(list, rom_path, sizeof(rom_path_t));
-        free(rom_path);
+        return rom_path->path;
     }
+
+    /* Set path on the first entry. */
+    memcpy(list, rom_path, sizeof(rom_path_t));
+    free(rom_path);
+    return list->path;
 }
 
 void
 rom_add_path(const char *path)
 {
     add_path(&rom_paths, path);
+}
+
+/* Beige: the searched folder the user is told to put the ROM set in. */
+static const char *rom_user_path = NULL;
+
+/* Adds the system's own ROM folder for this user, which can always be written to
+   (the folder next to the program often can't: an installed package). */
+void
+rom_add_user_path(const char *path)
+{
+    const char *added = add_path(&rom_paths, path);
+
+    if (added)
+        rom_user_path = added;
+}
+
+/* The folder to name when there are no ROMs: the one given with --rompath, the one
+   next to a portable program, else this user's on this system. Without a slash at
+   the end; native separators are up to the caller. */
+void
+rom_get_user_path(char *dest, size_t size)
+{
+    char portable[1024];
+
+    dest[0] = '\0';
+    if (rom_path[0])
+        path_copy(dest, size, rom_path);
+    else if (portable_mode && path_join(portable, sizeof(portable), exe_path, "roms"))
+        path_copy(dest, size, portable);
+    else
+        path_copy(dest, size, rom_user_path ? rom_user_path : rom_paths.path);
+
+    size_t len = strlen(dest);
+    while ((len > 1) && ((dest[len - 1] == '/') || (dest[len - 1] == '\\')))
+        dest[--len] = '\0';
 }
 
 void

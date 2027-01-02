@@ -2,9 +2,43 @@
 whose paths are the traced outlines of that colour's pixel regions (outer
 outlines counter-clockwise, holes clockwise, so any fill rule works).
 
-usage: png2hvif.py in.png out.rdef  (src/CMakeLists.txt adds the signature)"""
+Below 30 pixels (Deskbar's menus and Tracker's lists are 16) the traced art
+only blurs, so SMALL is shown there instead: the same case, B, drive slot and
+light drawn on a 16x16 grid. Haiku picks by the shapes' level of detail.
+
+usage: png2hvif.py in.png out.rdef   (src/CMakeLists.txt adds the signature)
+       png2hvif.py Beige.rdef Beige.rdef   keep the large icon, draw SMALL anew"""
+import re
 import sys
 from PIL import Image
+
+
+def box(x0, y0, x1, y1, cut=0):
+    """A rectangle with its corners cut off."""
+    if not cut:
+        return [(x0, y0), (x0, y1), (x1, y1), (x1, y0)]
+    c, d = cut, cut * 0.3
+    return [(x0, y0 + c), (x0, y1 - c), (x0 + d, y1 - d), (x0 + c, y1), (x1 - c, y1), (x1 - d, y1 - d),
+            (x1, y1 - c), (x1, y0 + c), (x1 - d, y0 + d), (x1 - c, y0), (x0 + c, y0), (x0 + d, y0 + d)]
+
+
+# The small icon, bottom to top: colour, polygons (pixels of 16x16; holes the other way round).
+SMALL = [
+    ((0x5E, 0x50, 0x36), [box(0, 0, 16, 16, 3)]),                # outline
+    ((0xFF, 0xFA, 0xEC), [box(1, 1, 15, 15, 2)]),                # the case's lit edge
+    ((0xEF, 0xE4, 0xC8), [[(2, 2), (2, 11), (15, 11), (15, 3), (14, 2)]]),
+    ((0xCF, 0xBD, 0x95), [[(1, 11), (1, 13), (3, 15), (13, 15), (15, 13), (15, 11)]]),  # the drive's part
+    ((0x3A, 0x30, 0x20), [                                       # B
+        [(4, 3), (4, 4), (5, 4), (5, 9), (4, 9), (4, 10), (11, 10), (12, 9), (12, 7.5), (11, 6.5),
+         (12, 5.5), (12, 4), (11, 3)],
+        [(7, 4), (10, 4), (10, 6), (7, 6)],
+        [(7, 7), (10, 7), (10, 9), (7, 9)]]),
+    ((0x3A, 0x30, 0x20), [box(7, 12, 13, 13)]),                  # drive slot
+    ((0xEF, 0xE4, 0xC8), [box(7, 13, 13, 14)]),
+    ((0x1F, 0x7A, 0x36), [box(3, 12, 5, 14)]),                   # light
+    ((0x4F, 0xDC, 0x74), [box(3, 12, 4.5, 13.5)]),
+]
+LOD = 29  # of 63.75 per scale 1 (64 pixels): between 29 and 30 pixels
 
 
 def outlines(mask, w, h):
@@ -70,8 +104,8 @@ def coord(v):
     return bytes([raw >> 8, raw & 0xff])
 
 
-def main():
-    src, out = sys.argv[1], sys.argv[2]
+def trace(src):
+    """The large icon from a picture: its styles, paths and shapes (style, paths)."""
     im = Image.open(src).convert('RGBA')
     w, h = im.size
     scale = 64.0 / w
@@ -116,22 +150,72 @@ def main():
             paths.append(body)
         shapes.append((style_index, list(range(first, len(paths)))))
 
-    print(f'{w}x{h}: {len(styles)} styles, {len(paths)} paths, {len(shapes)} shapes')
+    return styles, paths, shapes
+
+
+def read(src):
+    """The same from a .rdef this script wrote, without SMALL."""
+    with open(src) as f:
+        data = bytes.fromhex(''.join(re.findall(r'\$"([0-9A-Fa-f]+)"', f.read())))
+    pos = 4
+
+    def take(n):
+        nonlocal pos
+        pos += n
+        return data[pos - n:pos]
+
+    styles = [data[pos:pos + 1] + take({3: 4, 1: 5}[data[pos]])[1:] for _ in range(take(1)[0])]
+    paths = []
+    for _ in range(take(1)[0]):
+        start = pos
+        for _ in range(2 * take(2)[1]):
+            take(2 if data[pos] & 0x80 else 1)
+        paths.append(data[start:pos])
+    shapes = []
+    for _ in range(take(1)[0]):
+        _, style, count = take(3)
+        ids = list(take(count))
+        lod = take(2) if take(1)[0] & 8 else None
+        if lod is None or lod[0]:
+            shapes.append((style, ids))
+    assert pos == len(data)
+    keep_styles = 1 + max(style for style, _ in shapes)
+    keep_paths = 1 + max(max(ids) for _, ids in shapes)
+    return styles[:keep_styles], paths[:keep_paths], shapes
+
+
+def main():
+    src, out = sys.argv[1], sys.argv[2]
+    styles, paths, shapes = read(src) if src.endswith('.rdef') else trace(src)
+    large = len(shapes)
+    for (r, g, b), polygons in SMALL:
+        first = len(paths)
+        for polygon in polygons:
+            body = bytes([0x02 | 0x08, len(polygon)])
+            for x, y in polygon:
+                body += coord(x * 4) + coord(y * 4)
+            paths.append(body)
+        shapes.append((len(styles), list(range(first, len(paths)))))
+        styles.append(bytes([3, r, g, b]))
+
+    print(f'{len(styles)} styles, {len(paths)} paths, {len(shapes)} shapes')
     assert len(styles) < 256 and len(paths) < 256 and len(shapes) < 256
 
     data = b'ncif'
     data += bytes([len(styles)]) + b''.join(styles)
     data += bytes([len(paths)]) + b''.join(paths)
     data += bytes([len(shapes)])
-    for style, path_ids in shapes:
-        data += bytes([10, style, len(path_ids)]) + bytes(path_ids) + bytes([0])  # path source, no flags
+    for index, (style, path_ids) in enumerate(shapes):
+        lod = [LOD, 255] if index < large else [0, LOD]
+        data += bytes([10, style, len(path_ids)]) + bytes(path_ids) + bytes([8] + lod)  # path source, level of detail
     print(len(data), 'bytes')
 
     hexs = data.hex()
     lines = [hexs[i:i + 64] for i in range(0, len(hexs), 64)]
     with open(out, 'w', newline='\n') as f:
-        f.write('/* The Beige icon (src/unix/assets/%dx%d/net.beige.Beige.png) as a\n'
-                '   Haiku vector icon: one shape per colour, traced from the pixels. */\n\n' % (w, h))
+        f.write('/* The Beige icon as a Haiku vector icon, made by png2hvif.py: one shape per\n'
+                '   colour, traced from a 32x32 picture, and below 30 pixels the drawing in\n'
+                '   that script (SMALL). */\n\n')
         f.write('resource app_flags B_MULTIPLE_LAUNCH;\n\n')
         f.write('resource vector_icon array {\n')
         for line in lines:
@@ -139,4 +223,5 @@ def main():
         f.write('};\n')
 
 
-main()
+if __name__ == '__main__':
+    main()
