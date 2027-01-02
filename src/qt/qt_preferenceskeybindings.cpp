@@ -39,6 +39,7 @@ extern "C" {
 #include "qt_deviceconfig.hpp"
 #include "qt_joystickconfiguration.hpp"
 #include "qt_keybind.hpp"
+#include "qt_util.hpp"
 
 extern MainWindow *main_window;
 
@@ -95,7 +96,7 @@ PreferencesKeyBindings::refreshInputList()
         QModelIndex idx = model->index(x, 0);
         model->setData(idx, tr(acc_keys[x].desc));
         model->setData(idx, QString(acc_keys[x].name), Qt::UserRole);
-        model->setData(idx.siblingAtColumn(1), QKeySequence(acc_keys_t[x].seq, QKeySequence::PortableText).toString(QKeySequence::NativeText));
+        model->setData(idx.siblingAtColumn(1), util::shortcutText(QKeySequence(acc_keys_t[x].seq, QKeySequence::PortableText)));
     }
     ui->treeViewKeys->resizeColumnToContents(0);
 }
@@ -119,12 +120,18 @@ PreferencesKeyBindings::on_treeViewKeys_doubleClicked(const QModelIndex &idx)
     if (!idx.isValid())
         return;
 
-    auto        *model      = ui->treeViewKeys->model();
-    QString      keyseqText = model->data(idx.siblingAtColumn(1)).toString();
-    QKeySequence keyseq     = KeyBinder::BindKey(this, keyseqText);
+    auto *model = ui->treeViewKeys->model();
+
+    // Find the correct accelerator key entry
+    int accKeyID = FindAccelerator(model->data(idx.siblingAtColumn(0), Qt::UserRole).toString().toUtf8().constData());
+    if (accKeyID < 0)
+        return; // this should never happen
+
+    const QKeySequence current(acc_keys_t[accKeyID].seq, QKeySequence::PortableText);
+    QKeySequence       keyseq = KeyBinder::BindKey(this, current);
     if (keyseq != false) {
         // If no change was made, don't change anything.
-        if (keyseq.toString(QKeySequence::NativeText) == keyseqText)
+        if (keyseq == current)
             return;
 
         // Otherwise, check for conflicts.
@@ -141,13 +148,7 @@ PreferencesKeyBindings::on_treeViewKeys_doubleClicked(const QModelIndex &idx)
         // If we made it here, there were no conflicts.
         // Go ahead and apply the bind.
 
-        // Find the correct accelerator key entry
-        int accKeyID = FindAccelerator(model->data(idx.siblingAtColumn(0), Qt::UserRole).toString().toUtf8().constData());
-        if (accKeyID < 0)
-            return; // this should never happen
-
         // Make the change
-        model->setData(idx.siblingAtColumn(1), keyseq.toString(QKeySequence::NativeText));
         strncpy(acc_keys_t[accKeyID].seq, keyseq.toString(QKeySequence::PortableText).toUtf8().constData(), sizeof(acc_keys_t[accKeyID].seq) - 1);
 
         refreshInputList();

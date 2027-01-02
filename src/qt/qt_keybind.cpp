@@ -85,12 +85,12 @@ KeyBinder::eventFilter(QObject *obj, QEvent *event)
 }
 
 QKeySequence
-KeyBinder::BindKey(QWidget *widget, QString CurValue)
+KeyBinder::BindKey(QWidget *widget, const QKeySequence &CurValue)
 {
     KeyBinder kb(widget);
     kb.setWindowTitle(tr("Change shortcut"));
     kb.setFixedSize(kb.minimumSizeHint());
-    kb.findChild<QKeySequenceEdit *>()->setKeySequence(QKeySequence::fromString(CurValue, QKeySequence::NativeText));
+    kb.findChild<QKeySequenceEdit *>()->setKeySequence(CurValue);
     kb.setEnabled(true);
 
     if (kb.exec() == QDialog::Accepted) {
