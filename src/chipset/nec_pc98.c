@@ -598,7 +598,7 @@ pc98_configure_ram_map(pc98_model_t model)
      * window_bank_out()) and reports installed memory less 1 MiB as extended; its
      * ITF sizes the DRAM by address wrap-around (see pc98_simm_*), which a
      * 384 KiB block remapped above the DRAM would break. */
-    if (pc98_has(model, PC98_FEAT_SIMM))
+    if (pc98_has(model, PC98_FEAT_SIMM | PC98_FEAT_PCI))
         return;
 
     /* Beige already models the conventional A0000h-FFFFFh hole.  PC-98

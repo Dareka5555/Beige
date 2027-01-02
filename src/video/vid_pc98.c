@@ -1058,7 +1058,13 @@ static void
 display_relay_out(uint16_t port, uint8_t val, void *priv)
 {
     (void) port;
-    ((pc98_beige_t *) priv)->display_relay = val & 0x03u;
+    pc98_beige_t *d = (pc98_beige_t *) priv;
+
+    if (d->pci_gpu && ((d->display_relay ^ val) & 0x02u)) {
+        tgui_pc98_select_output(d->pci_gpu, !!(val & 0x02u));
+        d->need_resize = 1;
+    }
+    d->display_relay = val & 0x03u;
 }
 
 static void
@@ -1826,7 +1832,7 @@ pc98_init(const device_t *info)
             io_sethandler(0x09a2, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
             io_sethandler(0x0eaa, 1, vram_detach_in, NULL, NULL, vram_detach_out, NULL, NULL, d);
         }
-        if (pc98_has(d->core.model, PC98_FEAT_GD5430))
+        if (pc98_has(d->core.model, PC98_FEAT_GD5430 | PC98_FEAT_PCI))
             io_sethandler(0x0fac, 1, display_relay_in, NULL, NULL, display_relay_out, NULL, NULL, d);
     }
 
@@ -1846,6 +1852,12 @@ pc98_init(const device_t *info)
     if (pc98_has(d->core.model, PC98_FEAT_GD5430) && !pc98_wab_enabled &&
         device_get_config_int("onboard_gd5430"))
         device_add(&pc98_gd5430_onboard_device);
+
+    if (d->core.model == PC98_MODEL_XA16) {
+        d->pci_gpu = device_add(&tgui9680_pc98_device);
+        if (d->pci_gpu)
+            tgui_pc98_select_output(d->pci_gpu, 0);
+    }
 
     if (pc98_has(d->core.model, PC98_FEAT_S3) && !pc98_wab_enabled && device_get_config_int("onboard_s3")) {
         d->wab_gpu = device_add(&s3_pc9821ap2_device);
@@ -1872,6 +1884,8 @@ pc98_reset(void *priv)
 
     pc9801_video_memsw_commit(d);
     d->vram_detach     = 0;
+    if (d->pci_gpu)
+        tgui_pc98_select_output(d->pci_gpu, 0);
     d->display_relay   = 0;
     vram_detach_apply(d);
     d->need_resize     = 1;
@@ -2098,6 +2112,7 @@ PC98_VIDEO_DEVICE(pc286vs, PC98_MODEL_286VS, "Epson PC-286VS dual GDC + GRCG/EGC
 PC98_VIDEO_DEVICE(pc386m, PC98_MODEL_386M, "Epson PC-386M dual GDC + GRCG/EGC", pc98_video_config);
 PC98_VIDEO_DEVICE(pc9801_1982, PC98_MODEL_9801, "NEC PC-9801 dual GDC", pc98_video_config);
 PC98_VIDEO_DEVICE(pc9821ce2, PC98_MODEL_CE2, "NEC PC-9821Ce2 dual GDC + GRCG/EGC/PEGC", NULL);
+PC98_VIDEO_DEVICE(pc9821xa16, PC98_MODEL_XA16, "NEC PC-9821Xa16 dual GDC + GRCG/EGC/PEGC", NULL);
 
 /* The DA is VX-class video: dual GDC, GRCG and EGC, 640x400.  What differs
  * is the firmware: 256 KiB in two EPROMs and a software-DIP setup menu. */

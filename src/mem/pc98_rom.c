@@ -488,6 +488,7 @@ typedef enum pc98_set_type_t {
     PC98_SET_SIX,   /* no ITF: three pairs of 16 KiB, from E8000h up */
     PC98_SET_TWELVE, /* no ITF: six pairs of 8 KiB, from E8000h up */
     PC98_SET_THREE, /* ITF, 96 KiB BIOS, and the 32 KiB bank with the IDE BIOS */
+    PC98_SET_REVERSED, /* the banks in one 256 KiB chip, the last of each four first */
     PC98_SET_EPSON  /* one 128 KiB chip: F8000h, E8000h, F0000h, setup */
 } pc98_set_type_t;
 
@@ -521,7 +522,8 @@ static const pc98_set_t pc98_sets[] = {
     { PC98_MODEL_9801, PC98_SET_TWELVE, "pc9801_1982",
       { "ruq1f-06.bin", "ruq4h-06.bin", "ruq1g-06.bin", "ruq4g-06.bin", "ruq2d-06.bin", "ruq4b-06.bin",
         "ruq2e-06.bin", "ruq4d-06.bin", "ruq2f-06.bin", "ruq4e-06.bin", "ruq2g-06.bin", "ruq4f-06.bin" } },
-    { PC98_MODEL_CE2, PC98_SET_THREE, "pc9821ce2", { "itf_ce2.rom", "bios_ce2.rom", "d8000.rom" } }
+    { PC98_MODEL_CE2, PC98_SET_THREE, "pc9821ce2", { "itf_ce2.rom", "bios_ce2.rom", "d8000.rom" } },
+    { PC98_MODEL_XA16, PC98_SET_REVERSED, "pc9821xa16", { "g8yewa_a1_wsg8b01.bin" } }
 };
 
 static const pc98_set_t *
@@ -553,6 +555,7 @@ pc98_set_file_size(const pc98_set_t *set, unsigned i)
         case PC98_SET_TWELVE: return 0x2000u;
         case PC98_SET_THREE: return (i == 1) ? PC98_IPL_WINDOW_SIZE : 0x8000u;
         case PC98_SET_EPSON: return 0x20000u;
+        case PC98_SET_REVERSED: return PC98_BX4_BANKS_SIZE;
         default:             return 0x4000u;
     }
 }
@@ -661,6 +664,14 @@ pc98_set_load(const pc98_set_t *set, uint8_t **banks)
             pc98_set_path(set, set->files[2], path, sizeof(path));
             ok = ok && pc98_rom_read_exact(path, raw + 3u * PC98_BX4_BANK_SIZE, PC98_BX4_BANK_SIZE);
             break;
+        case PC98_SET_REVERSED: {
+            uint8_t *chip = malloc(PC98_BX4_BANKS_SIZE);
+            ok            = (chip != NULL) && pc98_rom_read_exact(path, chip, PC98_BX4_BANKS_SIZE);
+            for (unsigned bank = 0; ok && (bank < 8); bank++)
+                memcpy(raw + bank * PC98_BX4_BANK_SIZE, chip + (bank ^ 3) * PC98_BX4_BANK_SIZE, PC98_BX4_BANK_SIZE);
+            free(chip);
+            break;
+        }
         case PC98_SET_EPSON:
             /* 043Dh changes the last 32 KiB only: the BIOS (bank 0, where the
              * machine starts) or the setup program (bank 1). */

@@ -55,7 +55,8 @@ typedef enum pc98_model_t {
     PC98_MODEL_286VS = 18, /* Epson PC-286VS: 80286, BIOS copied to RAM */
     PC98_MODEL_386M  = 19, /* Epson PC-386M: 386SX, the same */
     PC98_MODEL_9801  = 20, /* the first PC-9801: 8086, 8 colours, drives on a card */
-    PC98_MODEL_CE2   = 21  /* PC-9821Ce2: 486SX, 256 colours */
+    PC98_MODEL_CE2   = 21, /* PC-9821Ce2: 486SX, 256 colours */
+    PC98_MODEL_XA16  = 22  /* PC-9821Xa16: Pentium, PCI */
 } pc98_model_t;
 
 /* The board a model's is built like, for what the boards of one line share:
@@ -115,6 +116,7 @@ enum {
     PC98_FEAT_NO_GRCG        = 1 << 22, /* neither GRCG nor EGC, and 8 colours */
     PC98_FEAT_FDD_ROM        = 1 << 23, /* the disk BIOS is a ROM on the drive interface */
     PC98_FEAT_EPSON          = 1 << 24, /* BIOS shadow RAM and A20 at 0C05h/0C07h (pc98_epson.c) */
+    PC98_FEAT_PCI            = 1 << 26, /* PCI, whose host bridge maps the shadow RAM */
     PC98_FEAT_EPSON_386      = 1 << 25  /* with it, RAM at C0000h and D0000h, the EMS window at
                                          * B0000h and a palette of 256 colours at 0C06h */
 };
@@ -138,6 +140,11 @@ pc98_features(pc98_model_t model)
                    PC98_FEAT_BIOS_SHADOW | PC98_FEAT_KBD_119 | PC98_FEAT_SIMM |
                    PC98_FEAT_BX4_XE10_BOARD | PC98_FEAT_IEEE1284 | PC98_FEAT_ECP |
                    PC98_FEAT_RS_FIFO | PC98_FEAT_9821_CG | PC98_FEAT_72020 | PC98_FEAT_SDIP24;
+        case PC98_MODEL_XA16:
+            return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_MBCFG | PC98_FEAT_BIOS_SHADOW |
+                   PC98_FEAT_KBD_119 | PC98_FEAT_BX4_XE10_BOARD | PC98_FEAT_IEEE1284 | PC98_FEAT_ECP |
+                   PC98_FEAT_RS_FIFO | PC98_FEAT_9821_CG | PC98_FEAT_72020 | PC98_FEAT_SDIP24 |
+                   PC98_FEAT_PCI;
         case PC98_MODEL_F:
         case PC98_MODEL_9801:
             return PC98_FEAT_NO_EGC | PC98_FEAT_NO_GRCG | PC98_FEAT_FDD_ROM;
