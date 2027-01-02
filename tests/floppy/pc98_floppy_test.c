@@ -360,10 +360,11 @@ mem_set_access(uint8_t bitmap, int mode, uint32_t base, uint32_t size, uint16_t 
     (void) size;
     (void) access;
 }
+static int da_sound_bios = -1;
 void
 pc98_26k_set_internal_bios(int enable)
 {
-    (void) enable;
+    da_sound_bios = enable;
 }
 int
 pc9801_video_memsw_commit(void *priv)
@@ -2265,6 +2266,15 @@ test_kbd_commands(void)
     free(b.kbd_fifo);
 }
 
+static int
+da_odd_parity(unsigned value)
+{
+    int ones = 0;
+    for (; value; value >>= 1)
+        ones += value & 1;
+    return ones & 1;
+}
+
 /* BX4: 0439h powers up at 00h (the ITF's cold-start test) and keeps what
  * the firmware writes across CPU resets; 0534h is a latch whose bit 0 change
  * arms a CPU reset that the next HLT with interrupts off takes. */
@@ -2380,6 +2390,22 @@ test_bx4_reset_latches(void)
     CHECK(io_in(0x14d) == 0x5a && io_in(0x14e) == 0x21);
     board_reset(&b);
     CHECK(io_in(0x149) == 0x00 && io_in(0x14e) == 0xff);
+
+    /* The Ap2 and An have the 0534h latch too: their ITF writes the CPU mode
+     * setting there and halts until the board resets the CPU. */
+    for (unsigned model = PC98_MODEL_AP2; model <= PC98_MODEL_AN; model++) {
+        b.model = model;
+        install_board_io(&b);
+        board_reset(&b);
+        const unsigned before = cpu_resets;
+        CHECK(io_in(0x534) == 0x00);
+        cpu_state.flags &= ~I_FLAG;
+        io_out(0x534, 0x01);
+        hlt_hook(hlt_hook_priv);
+        CHECK(cpu_resets == before + 1 && io_in(0x534) == 0x01);
+        hlt_hook(hlt_hook_priv);
+        CHECK(cpu_resets == before + 1);
+    }
 
     /* Other models keep NEC's normal-mode MSK at power-on. */
     b.model = PC98_MODEL_VX;
@@ -2705,7 +2731,8 @@ test_model_cpu_ports(void)
             initialize_memory_switch_config = initialize;
             pc98_sdip_translate(&b);
             CHECK(io_in(0x31) == ((value & 0xefu) | (initialize ? 0x10u : 0)));
-            CHECK(pc98_sdip_in(0x851e, &b) == value);
+            /* Bit 1 reads back 841Eh's, the sound BIOS switch. */
+            CHECK(pc98_sdip_in(0x851e, &b) == ((value & 0xfdu) | (b.sdip[0] & 0x02u)));
         }
     }
     initialize_memory_switch_config = 0;
@@ -2718,6 +2745,21 @@ test_model_cpu_ports(void)
     pc98_sdip_out(0x8b1e, 0, &b);
     CHECK(b.sdip[4] == 0xf2);
     CHECK(pc98_sdip_in(0x8b1e, &b) == 0xff);
+    /* What the setup menu writes must pass the boot ROM's parity check
+     * (F800:0135): factory settings, GDC 5 MHz, terminal mode, sound BIOS
+     * cut off. */
+    static const uint8_t da_setup[4][3] = {
+        { 0x7f, 0xe3, 0x7f }, { 0x7f, 0x73, 0x7f }, { 0x7f, 0xf1, 0x7f }, { 0x7c, 0xe3, 0x7f }
+    };
+    for (unsigned n = 0; n < 4; n++) {
+        for (unsigned p = 0; p < 3; p++)
+            io_out(0x841e + (p << 8), da_setup[n][p]);
+        CHECK(da_odd_parity((io_in(0x841e) & 0xfd) | (io_in(0x851e) & 0x02)));
+        CHECK(da_odd_parity((io_in(0x31) & 0xef) | (io_in(0x851e) & 0x10)));
+        CHECK(da_odd_parity(io_in(0x861e)));
+        CHECK(da_sound_bios == (n != 3));
+        CHECK(((io_in(0x31) & 0x80) == 0) == (n == 1));
+    }
     b.sdip[2] = 0x7f; /* 640 KB */
     for (unsigned rs = 0; rs < 4; rs++) {
         b.sdip[0] = (uint8_t) (rs << 4);
@@ -2744,10 +2786,17 @@ test_model_cpu_ports(void)
 
     b.model = PC98_MODEL_AP2;
     install_board_io(&b);
+    CHECK(io_in(0xf0) == 0x60); /* No drive on the primary IDE bank. */
+    hdd[0].bus_type    = HDD_BUS_IDE;
+    hdd[0].ide_channel = 1;
     CHECK(io_in(0xf0) == 0x40);
     b.model = PC98_MODEL_AN;
     install_board_io(&b);
-    CHECK(io_in(0xf0) == 0x60); /* No drive on the primary IDE bank. */
+    CHECK(io_in(0xf0) == 0x40);
+    hdd[0].ide_channel = 2; /* the secondary bank */
+    CHECK(io_in(0xf0) == 0x60);
+    hdd[0].bus_type = HDD_BUS_DISABLED;
+    CHECK(io_in(0xf0) == 0x60);
 
     for (unsigned model = PC98_MODEL_VX; model <= PC98_MODEL_XE10; model++) {
         b.model = model;

@@ -179,15 +179,6 @@ a20_out(uint16_t port, uint8_t val, void *priv)
     }
 }
 
-static uint8_t
-pc98_i486_cpu_mode_in(uint16_t port, void *priv)
-{
-    (void) priv;
-    (void) port;
-
-    return 0x00;
-}
-
 /* PC-98 CPU reset port F0h.
  *
  * An 80286 cannot leave protected mode by itself, so the VX firmware returns
@@ -389,9 +380,11 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
     if ((d->model == PC98_MODEL_BX2) || (d->model == PC98_MODEL_AS) || (d->model == PC98_MODEL_CE))
         return pc98_onboard_ide_present(0) ? 0x49 : 0x69;
 
-    /* The An ITF (F800:1D6B, 332A) tests bit 5 before copying and
-     * enabling the IDE BIOS. It only probes the primary bank. */
-    if ((d->model == PC98_MODEL_AN) && !pc98_onboard_ide_present(0))
+    /* The ITFs of the An (F800:1D6B, 332A) and the Ap2 (F800:1C7D, 3390)
+     * test bit 5 before copying and enabling the IDE BIOS. They only probe
+     * the primary bank. With the bit clear and no drive, the Ap2's IDE BIOS
+     * reported a fixed disk that answers nothing. */
+    if (((d->model == PC98_MODEL_AN) || (d->model == PC98_MODEL_AP2)) && !pc98_onboard_ide_present(0))
         return 0x60;
 
     return 0x40;
@@ -413,10 +406,8 @@ pc98_install_io(pc98_mb_t *d)
         pc98_h98s_install_io(d);
     if (a20_has_f6(d->model) || d->h98s)
         io_sethandler(0xf6, 1, a20_in, NULL, NULL, a20_out, NULL, NULL, d);
-    /* The BX4 decodes 0534h as a latch of its own (pc98_bx4_cpu_mode_out());
-     * a second handler would AND its 00h into every read. */
-    if (pc98_has(d->model, PC98_FEAT_EXT_IO) && !pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD))
-        io_sethandler(0x0534, 1, pc98_i486_cpu_mode_in, NULL, NULL, NULL, NULL, NULL, d);
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO))
+        pc98_cpu_mode_install_io(d);
     pc98_sdip_install_io(d);
     if (pc98_has(d->model, PC98_FEAT_BX4_XE10_BOARD))
         pc98_bx4_install_io(d);

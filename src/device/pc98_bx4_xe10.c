@@ -31,8 +31,9 @@ pc98_bx4_clock_ctrl_out(uint16_t port, uint8_t val, void *priv)
     ((pc98_mb_t *) priv)->bx4_clock_ctrl[(port >> 1) & 1u] = val;
 }
 
-/* BX4 port 0534h.  There is no NEC documentation; the firmware uses bit 0
- * as a mode latch that takes effect through a CPU reset:
+/* Port 0534h of the Ap2, An, BX4 and Xe10.  There is no NEC documentation;
+ * the firmware uses bit 0 as a mode latch that takes effect through a CPU
+ * reset.  On the BX4:
  *   - ITF F800:430E-433E writes it from the CPU-mode setting it keeps in CG
  *     backup RAM (5601h, line 0, byte 17h bit 2), alongside SDIP 8E1Eh
  *     bit 0, and reads it back at F800:1C68 and F800:289F.
@@ -42,6 +43,11 @@ pc98_bx4_clock_ctrl_out(uint16_t port, uint8_t val, void *priv)
  *   - The reset entry (bank 7 FD80:001B-0025), seeing SHUT0/SHUT1 set,
  *     flips bit 0 back and goes on into the ITF without halting; it must
  *     not be reset there.  The ITF then rewrites bit 0 from the setting.
+ * The Ap2 and An have the same code: the ITF compares bit 0 with the setup
+ * program's CPU mode (CG 5621h, line 4 bit 7; Low sets bit 0) and, if they
+ * differ, writes it and halts with interrupts off (Ap2 F800:0549-055C, An
+ * F800:0563-0576).  With 0534h a constant 0, choosing Low stopped both there
+ * at every start.
  * So this is a read/write latch that powers on as zero and survives a CPU
  * reset; a write that changes bit 0 arms a CPU reset (as F0h's) which the
  * next HLT with interrupts off takes, and the next 0534h write or CPU reset
@@ -267,6 +273,15 @@ pc98_ide_f1_out(uint16_t port, uint8_t val, void *priv)
 }
 
 void
+pc98_cpu_mode_install_io(pc98_mb_t *d)
+{
+    io_sethandler(0x0534, 1, pc98_bx4_cpu_mode_in, NULL, NULL,
+                  pc98_bx4_cpu_mode_out, NULL, NULL, d);
+    hlt_hook      = pc98_bx4_hlt;
+    hlt_hook_priv = d;
+}
+
+void
 pc98_bx4_install_io(pc98_mb_t *d)
 {
     io_sethandler(0x00f1, 1, NULL, NULL, NULL, pc98_ide_f1_out, NULL, NULL, d);
@@ -276,10 +291,6 @@ pc98_bx4_install_io(pc98_mb_t *d)
                   pc98_bx4_clock_ctrl_out, NULL, NULL, d);
     io_sethandler(0x9894, 1, pc98_bx4_clock_ctrl_in, NULL, NULL,
                   pc98_bx4_clock_ctrl_out, NULL, NULL, d);
-    io_sethandler(0x0534, 1, pc98_bx4_cpu_mode_in, NULL, NULL,
-                  pc98_bx4_cpu_mode_out, NULL, NULL, d);
-    hlt_hook      = pc98_bx4_hlt;
-    hlt_hook_priv = d;
     io_sethandler(0x063d, 1, pc98_bx4_strap_in, NULL, NULL, NULL, NULL, NULL, d);
     io_sethandler(0x063e, 2, pc98_bx4_063x_in, NULL, NULL, pc98_bx4_063x_out, NULL, NULL, d);
     io_sethandler(0x18f0, 4, pc98_bx4_cfg_in, pc98_bx4_cfg_inw, NULL,

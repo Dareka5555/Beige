@@ -284,7 +284,7 @@ machine_pc9801da_init(const machine_t *model)
         pc98_26k_set_internal_irq(3);
         machine_snd = device_add(&pc98_26k_internal_device);
         if (motherboard != NULL)
-            pc98_26k_set_internal_bios(!(pc98_mb_sdip(motherboard, 0) & 0x02u));
+            pc98_26k_set_internal_bios(!!(pc98_mb_sdip(motherboard, 0) & 0x02u));
     } else {
         pc98_log("[PC98] DA: onboard sound disconnected by front DIP SW7\n");
     }
