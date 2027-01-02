@@ -54,6 +54,8 @@ pc98_pit_clock(pc98_model_t model)
             return PC98_PIT_CLOCK_8M;
         case PC98_MODEL_DX:
         case PC98_MODEL_FS:
+        case PC98_MODEL_9801:
+        case PC98_MODEL_286VS:
             return PC98_PIT_CLOCK_10M;
         default:
             break;

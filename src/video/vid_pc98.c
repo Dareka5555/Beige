@@ -1075,6 +1075,17 @@ pc98_ems_bank_out(uint16_t port, uint8_t val, void *priv)
         d->core.ems_selected = 1;
 }
 
+/* The Epsons' display mode port: D8h for 256 colours, 4Dh for 16. */
+static void
+pc98_epson_mode_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_beige_t *d = (pc98_beige_t *) priv;
+    (void) port;
+
+    if ((val == 0xd8u) || (val == 0x4du))
+        d->core.epson_palette_select = (val == 0xd8u);
+}
+
 static int
 load_font_from_rom_path(pc98_video_t *v)
 {
@@ -1805,8 +1816,10 @@ pc98_init(const device_t *info)
          * neighbour 043Fh at 22h and reading it back at 20h (hcz8k[0B823]);
          * it reports EMS ERROR when the byte survives.  043Fh bit 1 swaps
          * the B0000h page frame between VRAM and EMS (io_mem). */
-        if ((pc98_board(d->core.model) == PC98_MODEL_DA) || d->h98s)
+        if ((pc98_board(d->core.model) == PC98_MODEL_DA) || d->h98s || pc98_has(d->core.model, PC98_FEAT_EPSON_386))
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_ems_bank_out, NULL, NULL, d);
+        if (pc98_has(d->core.model, PC98_FEAT_EPSON_386))
+            io_sethandler(0x0c06, 1, NULL, NULL, NULL, pc98_epson_mode_out, NULL, NULL, d);
         if (d->core.has_pegc) {
             io_sethandler(0x00a7, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
             io_sethandler(0x09a0, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
@@ -1863,6 +1876,7 @@ pc98_reset(void *priv)
     vram_detach_apply(d);
     d->need_resize     = 1;
     d->output_override = 0;
+    d->core.epson_palette_select = 0;
     d->core.ems_selected = 0;
     memset(d->ems, 0, sizeof(d->ems));
 #if PC98_LOG_ENABLED
@@ -2080,6 +2094,11 @@ PC98_VIDEO_DEVICE(pc9801us, PC98_MODEL_US, "NEC PC-9801US dual GDC + GRCG/EGC", 
 PC98_VIDEO_DEVICE(pc9801bx2, PC98_MODEL_BX2, "NEC PC-9801BX2 dual GDC + GRCG/EGC", pc98_video_config);
 PC98_VIDEO_DEVICE(pc9821as, PC98_MODEL_AS, "NEC PC-9821As dual GDC + GRCG/EGC/PEGC", NULL);
 PC98_VIDEO_DEVICE(pc9821ce, PC98_MODEL_CE, "NEC PC-9821Ce dual GDC + GRCG/EGC/PEGC", NULL);
+PC98_VIDEO_DEVICE(pc286vs, PC98_MODEL_286VS, "Epson PC-286VS dual GDC + GRCG/EGC", pc98_video_config);
+PC98_VIDEO_DEVICE(pc386m, PC98_MODEL_386M, "Epson PC-386M dual GDC + GRCG/EGC", pc98_video_config);
+PC98_VIDEO_DEVICE(pc9801_1982, PC98_MODEL_9801, "NEC PC-9801 dual GDC", pc98_video_config);
+PC98_VIDEO_DEVICE(pc9821_1992, PC98_MODEL_9821, "NEC PC-9821 dual GDC + GRCG/EGC/PEGC", NULL);
+PC98_VIDEO_DEVICE(pc9821ce2, PC98_MODEL_CE2, "NEC PC-9821Ce2 dual GDC + GRCG/EGC/PEGC", NULL);
 
 /* The DA is VX-class video: dual GDC, GRCG and EGC, 640x400.  What differs
  * is the firmware: 256 KiB in two EPROMs and a software-DIP setup menu. */

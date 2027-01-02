@@ -28,6 +28,7 @@
 #include <beige/machine.h>
 #include <beige/mem.h>
 #include <beige/nec_pc98.h>
+#include <beige/pc98_epson.h>
 #include <beige/pc98_log.h>
 #include <beige/pc98_rom.h>
 #include <beige/rom.h>
@@ -96,6 +97,7 @@ struct nec_pc98_t {
 
     /* PC-H98S.  Experiment: RAM behind the F0000h-FFFFFh window while 43Dh
      * selects 12h. */
+    void            *epson; /* the Epsons' BIOS window, see pc98_epson.c */
     uint8_t          h98s;
     uint8_t          h98s_shadow[0x10000];
     mem_mapping_t    h98s_shadow_map;
@@ -1310,6 +1312,8 @@ nec_pc98_reset(void *priv)
     nec_pc98_update_sound_switch(d);
     d->ipl_bank   = 0;
     d->flash_bank = 0xffu;
+    if (d->epson)
+        pc98_epson_reset(d->epson);
     if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW) && d->firmware_banks) {
         d->flash_window = PC98_FLASH_WINDOW_INIT;
         flash_window_update(d);
@@ -1332,6 +1336,7 @@ nec_pc98_close(void *priv)
 
     rom_free(&d->sound_bios);
     rom_free(&d->fdd_bios);
+    pc98_epson_close(d->epson);
     free(d->ipl);
     free(d->firmware_banks);
     free(d->shadow_ram);
@@ -1434,6 +1439,15 @@ nec_pc98_init(const device_t *info)
      * same window at FE8000-FFFFFF for the 80286 reset vector.  The PC-H98S
      * only decodes F0000h-FFFFFh: its ITF tests E0000h-EFFFFh as plain RAM
      * (hcz8k[0B139] block table) and banks the 64 KiB window through 43Dh. */
+    if (pc98_has(d->model, PC98_FEAT_EPSON)) {
+        d->epson = pc98_epson_init(d->ipl, pc98_has(d->model, PC98_FEAT_EPSON_386));
+        if (!d->epson) {
+            nec_pc98_close(d);
+            return NULL;
+        }
+        return d;
+    }
+
     const uint32_t ipl_base = d->h98s ? 0x000f0000u : 0x000e8000u;
     const uint32_t ipl_size = d->h98s ? 0x00010000u : PC98_IPL_WINDOW_SIZE;
     mem_mapping_add(&d->ipl_low_map, ipl_base, ipl_size,
@@ -1470,7 +1484,7 @@ nec_pc98_init(const device_t *info)
             io_sethandler(0x053d, 1, ram_bios_in, NULL, NULL, ram_bios_out, NULL, NULL, d);
         }
     }
-    if (d->model == PC98_MODEL_F) {
+    if (pc98_has(d->model, PC98_FEAT_FDD_ROM)) {
         /* The drives are one pair here: high-density ones are the external
          * 1 MB unit's, others the built-in 640 KB ones. */
         const int one_mb = fdd_is_hd(&drives[0]) || fdd_is_hd(&drives[1]);

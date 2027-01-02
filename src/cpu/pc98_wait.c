@@ -74,7 +74,9 @@ cpu_pc98_486_bus_active(void)
          strcmp(machines[machine].internal_name, "pc9801rs") && strcmp(machines[machine].internal_name, "pc9801dx") &&
          strcmp(machines[machine].internal_name, "pc9801fs") && strcmp(machines[machine].internal_name, "pc9801us") &&
          strcmp(machines[machine].internal_name, "pc9801bx2") &&
-         strcmp(machines[machine].internal_name, "pc9821as") && strcmp(machines[machine].internal_name, "pc9821ce")))
+         strcmp(machines[machine].internal_name, "pc9821as") && strcmp(machines[machine].internal_name, "pc9821ce") &&
+         strcmp(machines[machine].internal_name, "pc386m") && strcmp(machines[machine].internal_name, "pc9821_1992") &&
+         strcmp(machines[machine].internal_name, "pc9821ce2")))
         return 0;
     return TIMER_USEC > 0;
 }

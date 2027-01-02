@@ -485,14 +485,19 @@ typedef enum pc98_set_type_t {
     PC98_SET_FLASH, /* eight 32 KiB banks at the start of a 512 KiB chip */
     PC98_SET_BANKS, /* the same banks as eight files */
     PC98_SET_QUAD,  /* no ITF: an F0000h/E8000h pair of 32 KiB, an F8000h pair of 16 KiB */
-    PC98_SET_SIX    /* no ITF: three pairs of 16 KiB, from E8000h up */
+    PC98_SET_SIX,   /* no ITF: three pairs of 16 KiB, from E8000h up */
+    PC98_SET_TWELVE, /* no ITF: six pairs of 8 KiB, from E8000h up */
+    PC98_SET_THREE, /* ITF, 96 KiB BIOS, and the 32 KiB bank with the IDE BIOS */
+    PC98_SET_EPSON  /* one 128 KiB chip: F8000h, E8000h, F0000h, setup */
 } pc98_set_type_t;
+
+#define PC98_SET_FILES 12
 
 typedef struct pc98_set_t {
     pc98_model_t    model;
     pc98_set_type_t type;
     const char     *dir;
-    const char     *files[6]; /* even byte lane first */
+    const char     *files[PC98_SET_FILES]; /* even byte lane first */
 } pc98_set_t;
 
 static const pc98_set_t pc98_sets[] = {
@@ -510,7 +515,14 @@ static const pc98_set_t pc98_sets[] = {
     { PC98_MODEL_US, PC98_SET_FLASH, "pc9801us", { "lrh8a00.bin" } },
     { PC98_MODEL_BX2, PC98_SET_BANKS, "pc9801bx2", { NULL } },
     { PC98_MODEL_AS, PC98_SET_FLASH, "pc9821as", { "mvs0100-1.bin" } },
-    { PC98_MODEL_CE, PC98_SET_FLASH, "pc9821ce", { "nyf5200_d27c4000d-15.bin" } }
+    { PC98_MODEL_CE, PC98_SET_FLASH, "pc9821ce", { "nyf5200_d27c4000d-15.bin" } },
+    { PC98_MODEL_286VS, PC98_SET_EPSON, "pc286vs", { "a2_wvs.2e" } },
+    { PC98_MODEL_386M, PC98_SET_EPSON, "pc386m", { "cwma-a02.bin" } },
+    { PC98_MODEL_9801, PC98_SET_TWELVE, "pc9801_1982",
+      { "ruq1f-06.bin", "ruq4h-06.bin", "ruq1g-06.bin", "ruq4g-06.bin", "ruq2d-06.bin", "ruq4b-06.bin",
+        "ruq2e-06.bin", "ruq4d-06.bin", "ruq2f-06.bin", "ruq4e-06.bin", "ruq2g-06.bin", "ruq4f-06.bin" } },
+    { PC98_MODEL_9821, PC98_SET_THREE, "pc9821_1992", { "itf.rom", "bios.rom", "d8000.rom" } },
+    { PC98_MODEL_CE2, PC98_SET_THREE, "pc9821ce2", { "itf_ce2.rom", "bios_ce2.rom", "d8000.rom" } }
 };
 
 static const pc98_set_t *
@@ -539,6 +551,9 @@ pc98_set_file_size(const pc98_set_t *set, unsigned i)
         case PC98_SET_PAIR:  return 0x20000u;
         case PC98_SET_FLASH: return 0x80000u;
         case PC98_SET_QUAD:  return (i < 2) ? 0x8000u : 0x4000u;
+        case PC98_SET_TWELVE: return 0x2000u;
+        case PC98_SET_THREE: return (i == 1) ? PC98_IPL_WINDOW_SIZE : 0x8000u;
+        case PC98_SET_EPSON: return 0x20000u;
         default:             return 0x4000u;
     }
 }
@@ -559,7 +574,7 @@ pc98_set_available(const pc98_set_t *set)
         path[strlen(path) - 1] = '\0';
         return pc98_getitf98_banks_available(path);
     }
-    for (unsigned i = 0; (i < 6) && set->files[i]; i++) {
+    for (unsigned i = 0; (i < PC98_SET_FILES) && set->files[i]; i++) {
         pc98_set_path(set, set->files[i], path, sizeof(path));
         if (!pc98_rom_has_size(path, pc98_set_file_size(set, i)))
             return 0;
@@ -634,11 +649,33 @@ pc98_set_load(const pc98_set_t *set, uint8_t **banks)
             ok = pc98_set_load_pair(set, 0, ipl) && pc98_set_load_pair(set, 2, ipl + 0x8000u) &&
                  pc98_set_load_pair(set, 4, ipl + 0x10000u);
             break;
+        case PC98_SET_TWELVE:
+            ok = 1;
+            for (unsigned i = 0; ok && (i < 6); i++)
+                ok = pc98_set_load_pair(set, 2 * i, ipl + i * 0x4000u);
+            break;
+        case PC98_SET_THREE:
+            memset(raw, 0xff, PC98_BX4_BANKS_SIZE);
+            ok = pc98_rom_read_exact(path, raw + 4u * PC98_BX4_BANK_SIZE, PC98_BX4_BANK_SIZE);
+            pc98_set_path(set, set->files[1], path, sizeof(path));
+            ok = ok && pc98_rom_read_exact(path, raw + 5u * PC98_BX4_BANK_SIZE, PC98_IPL_WINDOW_SIZE);
+            pc98_set_path(set, set->files[2], path, sizeof(path));
+            ok = ok && pc98_rom_read_exact(path, raw + 3u * PC98_BX4_BANK_SIZE, PC98_BX4_BANK_SIZE);
+            break;
+        case PC98_SET_EPSON:
+            /* 043Dh changes the last 32 KiB only: the BIOS (bank 0, where the
+             * machine starts) or the setup program (bank 1). */
+            ok = pc98_rom_read_exact(path, raw, 0x20000u);
+            for (unsigned bank = 0; bank < 2; bank++) {
+                memcpy(ipl + bank * PC98_IPL_WINDOW_SIZE, raw + 0x8000u, 0x10000u);
+                memcpy(ipl + bank * PC98_IPL_WINDOW_SIZE + 0x10000u, raw + bank * 0x18000u, 0x8000u);
+            }
+            break;
     }
-    if (ok && ((set->type == PC98_SET_QUAD) || (set->type == PC98_SET_SIX))) {
+    if (ok && ((set->type == PC98_SET_QUAD) || (set->type == PC98_SET_SIX) || (set->type == PC98_SET_TWELVE))) {
         /* One ROM, whatever bank is asked for. */
         memcpy(ipl + PC98_IPL_WINDOW_SIZE, ipl, PC98_IPL_WINDOW_SIZE);
-    } else if (ok && (set->type != PC98_SET_SPLIT)) {
+    } else if (ok && (set->type != PC98_SET_SPLIT) && (set->type != PC98_SET_EPSON)) {
         memcpy(ipl + 0x10000u, raw + 4u * PC98_BX4_BANK_SIZE, 4u * PC98_BX4_BANK_SIZE);
         if (pc98_board(set->model) == PC98_MODEL_DA) {
             memcpy(pc98_da_cbus, raw, PC98_DA_CBUS_SIZE);

@@ -140,6 +140,9 @@ pc98_palette_register(pc98_video_t *v, unsigned reg)
     if (v->pegc_palette_active)
         return reg ? &v->pegc_palette[v->pegc_palette_index][component[reg - 1]]
                    : &v->pegc_palette_index;
+    if (v->epson_palette_select)
+        return reg ? &v->epson_palette[v->epson_palette_index][component[reg - 1]]
+                   : &v->epson_palette_index;
     if (v->ex_video_ff[0])
         return reg ? &v->analog_palette[v->palette_index][component[reg - 1]]
                    : &v->palette_index;
@@ -302,7 +305,7 @@ pc98_video_out8(pc98_video_t *v, uint16_t port, uint8_t data)
         case 0x00aa:
         case 0x00ac:
         case 0x00ae:
-            if (!v->pegc_palette_active && v->ex_video_ff[0])
+            if (!v->pegc_palette_active && !v->epson_palette_select && v->ex_video_ff[0])
                 data &= 0x0f;
             *pc98_palette_register(v, (port - 0x00a8u) >> 1) = data;
             return;
