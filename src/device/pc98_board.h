@@ -117,6 +117,7 @@ void     pc98_cpu_reset_out(uint16_t port, uint8_t val, void *priv);
 void     pc98_install_io(pc98_mb_t *d);
 
 /* pc98_bx4_xe10.c */
+void     pc98_cpu_mode_install_io(pc98_mb_t *d);
 void     pc98_bx4_install_io(pc98_mb_t *d);
 void     pc98_bx4_reset(pc98_mb_t *d);
 void     pc98_bx4_close(const pc98_mb_t *d);

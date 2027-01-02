@@ -43,9 +43,18 @@ pc98_switches_changed(pc98_mb_t *d)
 /* DA software DIP and strap bytes.
  *
  * 841Eh bit 0, 851Eh bit 4 and 861Eh bit 7 are odd-parity bits.  The
- * DA boot ROM at 0xE0155 checks 861Eh; if its parity is even it writes
- * 841Eh=7Fh, 851Eh=E3h and 861Eh=7Fh, resetting the whole set.  Setup
- * writes the parity bit itself, so keep the bytes exactly as the guest
+ * DA boot ROM (F800:0135) checks all three bytes; if one has even parity
+ * it writes 841Eh=7Fh, 851Eh=E3h and 861Eh=7Fh, resetting the whole set.
+ * It does not take every bit from the byte's own port:
+ *   - 841Eh's byte has its bit 1 taken from 851Eh bit 1, because 841Eh
+ *     bit 1 always reads 1.  So 851Eh bit 1 reads back what was written to
+ *     841Eh bit 1, the sound BIOS switch.  The ROM also tests it there to
+ *     enable the sound BIOS (F800:18AA) and to set the built-in sound bit
+ *     of the memory switches (F800:0E4D);
+ *   - 851Eh's byte is port 31h (SW2) but for bit 4, the parity bit, which
+ *     comes from 851Eh.  31h bit 4 is the front panel's MEM SW.  So SW2-2,
+ *     written to 851Eh bit 1, is read at 31h only.
+ * Setup writes the parity bit itself, so keep the bytes exactly as the guest
  * wrote them and do not synthesize parity on read: a raw write with bad
  * parity must survive until the next boot, just as on the real machine.
  *
@@ -97,13 +106,9 @@ pc98_sdip_translate(pc98_mb_t *d)
     }
     pc98_switches_changed(d);
     if (d->video) {
-        /* The DA setup table is explicit: SW2-8 ON = GDC 5 MHz, and the
-         * factory byte 851Eh=8Ah has bit 7 set while the setup screen shows
-         * 5 MHz.  BX4 keeps the inverted convention of its own image. */
-        if (d->model == PC98_MODEL_DA)
-            d->video->graph_clock_fast = (d->dsw2 & 0x80u) != 0;
-        else
-            d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
+        /* SW2-8 ON (0) = GDC 5 MHz, on every model.  The DA's setup menu
+         * writes 851Eh=73h for 5 MHz and E3h for 2.5 MHz. */
+        d->video->graph_clock_fast = !(d->dsw2 & 0x80u);
         /* Front-bank SDIP 8E1Eh bit 2 maps the CG backup RAM over 56xx/57xx. */
         if (pc98_has(d->model, PC98_FEAT_SDIP_CG) &&
             pc9801_video_set_cg_backup(d->video_dev, (d->sdip[10] & 0x04u) != 0))
@@ -174,8 +179,8 @@ pc98_sdip_in(uint16_t port, void *priv)
             return 0xffu;
         switch (offset) {
             case 0:
-                /* 841Eh bit 1 is the sound-BIOS disable latch, but the DA
-                 * does not read that latch back: real-machine DADIP sees
+                /* 841Eh bit 1 is the sound BIOS switch (1 = used), but the DA
+                 * does not read it back here: real-machine DADIP sees
                  * bit 1 set whether Setup has the ROM enabled or cut off
                  * (2026-12-09).  Keep the stored bit for the 26K mapping
                  * and force the readback high.  Keep the stored parity
@@ -185,6 +190,8 @@ pc98_sdip_in(uint16_t port, void *priv)
                  * back as 7Eh (even parity) and triggered that reset. */
                 return (uint8_t) (d->sdip[offset] | 0x02u);
             case 1:
+                /* Bit 1 is 841Eh's, the sound BIOS switch. */
+                return (uint8_t) ((d->sdip[1] & ~0x02u) | (d->sdip[0] & 0x02u));
             case 2:
                 return d->sdip[offset];
             case 3:
@@ -224,7 +231,7 @@ pc98_sdip_out(uint16_t port, uint8_t val, void *priv)
             return;
         d->sdip[offset] = val;
         if (offset == 0)
-            pc98_26k_set_internal_bios(!(val & 0x02u));
+            pc98_26k_set_internal_bios(!!(val & 0x02u));
         pc98_sdip_translate(d);
         pc98_sdip_save(d);
         return;
@@ -326,17 +333,15 @@ pc98_switches_init(pc98_mb_t *d)
     } else if (d->model == PC98_MODEL_DA) {
         /* The DA setup menu stores five software-DIP bytes (841Eh/851Eh/861Eh
          * plus the extended 881Eh/8B1Eh storage) in battery-backed memory.
-         * With no saved image, use the factory-menu values from the DA
-         * guidebook screenshots: 841Eh=34h, 851Eh=8Ah, 861Eh=A1h (parity bits
-         * are generated on read).  This keeps the ports and the normalized dsw
-         * bytes consistent instead of exposing all-ones. */
+         * With no saved image, use the factory settings the boot ROM writes
+         * when it finds the bytes invalid. */
         /* MEM SW selects the firmware initialization input at 31h bit 4.
          * Keep the separately stored software-DIP settings across boots. */
         if (!pc98_sdip_load(d)) {
             memset(d->sdip, 0xff, sizeof(d->sdip));
-            d->sdip[0] = 0x34u;
-            d->sdip[1] = 0x8au;
-            d->sdip[2] = 0xa1u;
+            d->sdip[0] = 0x7fu;
+            d->sdip[1] = 0xe3u;
+            d->sdip[2] = 0x7fu;
             d->sdip[3] = 0xffu;
             d->sdip[4] = 0xffu; /* read-only 8B1Eh strap; see pc98_sdip_in */
             pc98_sdip_translate(d);
