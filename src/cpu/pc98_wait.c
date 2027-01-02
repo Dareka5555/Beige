@@ -70,7 +70,11 @@ cpu_pc98_486_bus_active(void)
     if (!IS_ARCH(machine, MACHINE_PC98) || !machines[machine].internal_name ||
         (strcmp(machines[machine].internal_name, "pc9821ap2") && strcmp(machines[machine].internal_name, "pc9821an") &&
          strcmp(machines[machine].internal_name, "pc9801bx4") &&
-         strcmp(machines[machine].internal_name, "pc9821xe10") && strcmp(machines[machine].internal_name, "pc9801da")))
+         strcmp(machines[machine].internal_name, "pc9821xe10") && strcmp(machines[machine].internal_name, "pc9801da") &&
+         strcmp(machines[machine].internal_name, "pc9801rs") && strcmp(machines[machine].internal_name, "pc9801dx") &&
+         strcmp(machines[machine].internal_name, "pc9801fs") && strcmp(machines[machine].internal_name, "pc9801us") &&
+         strcmp(machines[machine].internal_name, "pc9801bx2") &&
+         strcmp(machines[machine].internal_name, "pc9821as") && strcmp(machines[machine].internal_name, "pc9821ce")))
         return 0;
     return TIMER_USEC > 0;
 }

@@ -606,6 +606,7 @@ extern void            machine_pc98_hard_reset_setup(void);
 extern int             machine_pc9821ap2_init(const machine_t *);
 extern int             machine_pc9821an_init(const machine_t *);
 extern int             machine_pc9801da_init(const machine_t *);
+extern int             machine_pc98_cbus_init(const machine_t *);
 #ifdef EMU_DEVICE_H
 extern const device_t pc9801vx_device;
 extern const device_t pc9801h98s_device;
@@ -614,6 +615,17 @@ extern const device_t pc9821xe10_device;
 extern const device_t pc9821ap2_device;
 extern const device_t pc9821an_device;
 extern const device_t pc9801da_device;
+extern const device_t pc9801f_device;
+extern const device_t pc9801vm_device;
+extern const device_t pc9801uv2_device;
+extern const device_t pc9801ux_device;
+extern const device_t pc9801rs_device;
+extern const device_t pc9801dx_device;
+extern const device_t pc9801fs_device;
+extern const device_t pc9801us_device;
+extern const device_t pc9801bx2_device;
+extern const device_t pc9821as_device;
+extern const device_t pc9821ce_device;
 #endif
 extern void            machine_common_init_ex(const machine_t *, uint32_t flags);
 extern int             machine_ibm5140_init(const machine_t *);

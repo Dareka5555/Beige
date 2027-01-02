@@ -54,6 +54,9 @@ typedef struct pc98_mb_t {
     pc98_video_t *video;
     pc98_model_t model;
     uint8_t      sdip[24];
+    uint8_t      cfg468[32][512]; /* PC98_FEAT_CFG_468: 0468h data, 046Ch page */
+    uint8_t      cfg468_page;
+    uint16_t     cfg468_pos;
     uint8_t      sdip_bank;
     uint8_t      display_frequency;
     uint8_t      f0_mode; /* VX/DA: 00F0h readback bits 1 and 2 */
@@ -136,6 +139,7 @@ void     pc98_ppi_init(pc98_mb_t *d);
 /* pc98_sdip.c */
 void     pc98_sdip_save(const pc98_mb_t *d);
 void     pc98_sdip_install_io(pc98_mb_t *d);
+void     pc98_sdip_select_bank(pc98_mb_t *d, uint8_t val);
 void     pc98_switches_init(pc98_mb_t *d);
 void     pc98_switches_changed(pc98_mb_t *d);
 

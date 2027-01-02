@@ -121,10 +121,14 @@ ex_video_ff_write(pc98_video_t *v, uint8_t data)
 
         if ((reg == 2) && !v->ex_video_ff[3])
             return;
+        /* The first machines have neither the EGC nor, before the VM, the
+         * 16-colour palette. */
+        if (pc98_has(v->model, PC98_FEAT_NO_GRCG))
+            return;
         if (reg < 4)
             v->ex_video_ff[reg] = data & 1;
 
-        v->egc_enabled = v->ex_video_ff[2];
+        v->egc_enabled = v->ex_video_ff[2] && !pc98_has(v->model, PC98_FEAT_NO_EGC);
     }
 }
 
@@ -257,6 +261,8 @@ pc98_video_out8(pc98_video_t *v, uint16_t port, uint8_t data)
             v->txt_scroll[5] = data;
             return;
         case 0x007c:
+            if (pc98_has(v->model, PC98_FEAT_NO_GRCG))
+                return;
             v->grcg.mode       = data;
             v->grcg.tile_index = 0;
             return;

@@ -11,6 +11,15 @@
 
 #include "pc98_config.inc"
 
+/* No drives: the F's interface ROM stays at the 640 KB address. */
+fdd_drive_t drives[FDD_NUM];
+int
+fdd_is_hd(void *priv)
+{
+    (void) priv;
+    return 0;
+}
+
 void *
 config_get_ini(void)
 {

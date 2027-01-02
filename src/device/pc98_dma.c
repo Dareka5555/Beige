@@ -314,7 +314,7 @@ pc98_dma_init(const device_t *info)
         io_sethandler(0x2b, 1, orbit_index_in, NULL, NULL, orbit_index_out, NULL, NULL, d);
         io_sethandler(0x2d, 1, orbit_data_in, NULL, NULL, orbit_data_out, NULL, NULL, d);
     }
-    if (d->model != PC98_MODEL_VX)
+    if (pc98_board(d->model) != PC98_MODEL_VX)
         io_sethandler(0xf4, 1, dma_speed_in, NULL, NULL, dma_speed_out, NULL, NULL, d);
     io_sethandler(0x0439, 1, dma_access_ctrl_in, NULL, NULL,
                   dma_access_ctrl_out, NULL, NULL, d);

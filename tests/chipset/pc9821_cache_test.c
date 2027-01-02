@@ -193,9 +193,39 @@ check_write(uint32_t addr)
     pc9821an_cache_device.close(dev);
 }
 
+/* The As's and the Ce's tests: the first line missed after a flush, which is
+ * A0h on the As and 40h on the Ce, and not missed again without one. */
+static void
+check_flush(const char *name, const device_t *device, uint8_t flush, uint8_t other)
+{
+    void *dev = device->init(device);
+
+    is_k6 = 0;
+    ctrl_out(0x043f, flush, dev);
+    window_read(0xa000, dev);
+    const int first = !!(status_in(0x043d, dev) & 0x04);
+    ctrl_out(0x043f, other, dev);
+    window_read(0xa000, dev);
+    const int kept = !(status_in(0x043d, dev) & 0x04);
+    ctrl_out(0x043f, flush, dev);
+    window_read(0xa000, dev);
+    const int again = !!(status_in(0x043d, dev) & 0x04);
+
+    if (!first || !kept || !again) {
+        printf("FAIL %s: miss %d, kept %d, miss again %d (want 1, 1, 1)\n", name, first, kept, again);
+        failures++;
+    } else
+        printf("ok   %s\n", name);
+
+    device->close(dev);
+}
+
 int
 main(void)
 {
+    check_flush("As flush", &pc9821as_cache_device, 0xa0, 0x40);
+    check_flush("Ce flush", &pc9821ce_cache_device, 0x40, 0xa0);
+
     check("Pentium passes", 0, 0, 0x10, -1, -1);
     check("old-core K6-2 (no DPE bit) passes", 1, 0, 0x10, -1, -1);
     check("new core with prefetch fails on the second line", 1, 2, 0x10, 0x20, 0x20);

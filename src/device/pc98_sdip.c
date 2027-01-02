@@ -14,9 +14,23 @@
 /* DA software-DIP NVR image: five decoded bytes. */
 #define PC98_DA_SDIP_SIZE 5u
 
+/* The DA and the DX keep three switch bytes, without banks. */
+static int
+pc98_sdip_is_da(pc98_model_t model)
+{
+    return (pc98_board(model) == PC98_MODEL_DA) && !pc98_has(model, PC98_FEAT_SDIP24);
+}
+
 static char *
 pc98_sdip_filename(pc98_model_t model)
 {
+    static char name[32];
+
+    if (pc98_model_name(model)) {
+        snprintf(name, sizeof(name), "%s.%s", pc98_model_name(model),
+                 pc98_has(model, PC98_FEAT_CFG_468) ? "cfg" : "sdip");
+        return name;
+    }
     switch (model) {
         case PC98_MODEL_DA:   return "pc9801da.sdip";
         case PC98_MODEL_AP2:  return "pc9821ap2.sdip";
@@ -72,7 +86,7 @@ pc98_switches_changed(pc98_mb_t *d)
 static void
 pc98_sdip_translate(pc98_mb_t *d)
 {
-    if (d->model == PC98_MODEL_DA) {
+    if (pc98_sdip_is_da(d->model)) {
         /* The DA decodes 841Eh/851Eh/861Eh as its three software-DIP
          * bytes and stores 881Eh/8B1Eh as two more.  It has no bank latch.
          * dsw1 bit 0 is the physical display-type switch and reads as the
@@ -103,6 +117,9 @@ pc98_sdip_translate(pc98_mb_t *d)
         if (!pc98_has(d->model, PC98_FEAT_ONBOARD_86))
             d->dsw2 |= (uint8_t) ((d->sdip[3] & 0x20u) >> 1);
         d->dsw3 = ((d->sdip[2] & 3u) ^ 1u) | (d->sdip[2] & 0x7cu);
+        nec_pc98_set_da_ram_hole(d->chipset, !(d->sdip[2] & 0x20u));
+        if (d->model == PC98_MODEL_CE)
+            nec_pc98_set_board_sound(d->chipset, 1, !!(d->sdip[0] & 0x02u));
     }
     pc98_switches_changed(d);
     if (d->video) {
@@ -120,7 +137,7 @@ static int
 pc98_sdip_load(pc98_mb_t *d)
 {
     uint8_t image[sizeof(d->sdip)];
-    const size_t size = (d->model == PC98_MODEL_DA) ? PC98_DA_SDIP_SIZE
+    const size_t size = pc98_sdip_is_da(d->model) ? PC98_DA_SDIP_SIZE
                                                     : sizeof(d->sdip);
     char *path = pc98_sdip_filename(d->model);
 
@@ -148,8 +165,13 @@ pc98_sdip_save(const pc98_mb_t *d)
     FILE *f = nvr_fopen(pc98_sdip_filename(d->model), "wb");
     if (!f)
         return;
+    if (pc98_has(d->model, PC98_FEAT_CFG_468)) {
+        (void) fwrite(d->cfg468, 1, sizeof(d->cfg468), f);
+        fclose(f);
+        return;
+    }
     /* A DA image is the five raw bytes, not the BX4 24-byte bank image. */
-    const size_t size = (d->model == PC98_MODEL_DA) ? PC98_DA_SDIP_SIZE
+    const size_t size = pc98_sdip_is_da(d->model) ? PC98_DA_SDIP_SIZE
                                                    : sizeof(d->sdip);
     (void) fwrite(d->sdip, 1, size, f);
     fclose(f);
@@ -172,7 +194,7 @@ static uint8_t
 pc98_sdip_in(uint16_t port, void *priv)
 {
     pc98_mb_t *d = priv;
-    if (d->model == PC98_MODEL_DA) {
+    if (pc98_sdip_is_da(d->model)) {
         const int offset = pc98_sdip_da_offset(port);
 
         if (offset < 0)
@@ -213,7 +235,7 @@ static void
 pc98_sdip_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = priv;
-    if (d->model == PC98_MODEL_DA) {
+    if (pc98_sdip_is_da(d->model)) {
         const int offset = pc98_sdip_da_offset(port);
         if (offset < 0)
             return;
@@ -237,18 +259,65 @@ pc98_sdip_out(uint16_t port, uint8_t val, void *priv)
         return;
     }
     if (port == 0x8f1f) {
-        if (val == 0x80u || val == 0xc0u)
+        if (!pc98_has(d->model, PC98_FEAT_SDIP_F6) && (val == 0x80u || val == 0xc0u))
             d->sdip_bank = (val >> 6) & 1u;
     } else {
         const unsigned offset = d->sdip_bank * 12u + ((port >> 8) - 0x84u);
         if (d->sdip[offset] == val)
             return;
         d->sdip[offset] = val;
+        /* On the FS and US 841Eh bit 1 set enables the sound BIOS, as on the DA. */
+        if ((offset == 0) && (pc98_board(d->model) == PC98_MODEL_DA))
+            pc98_26k_set_internal_bios(!!(val & 0x02u));
+        /* On the US 881Eh bit 5 set turns the sound itself off. */
+        if ((offset == 4) && (d->model == PC98_MODEL_US))
+            pc98_26k_set_internal_enabled(!(val & 0x20u));
         pc98_sdip_translate(d);
         /* Persist guest writes, including setup followed by an immediate
          * reset. No firmware bytes or synthesized parity are supplied. */
         pc98_sdip_save(d);
     }
+}
+
+/* 00F6h A0h/E0h: the front or back bank of 841Eh-8F1Eh, on the boards that
+ * have no 8F1Fh for it. */
+void
+pc98_sdip_select_bank(pc98_mb_t *d, uint8_t val)
+{
+    if (pc98_has(d->model, PC98_FEAT_SDIP_F6) && ((val == 0xa0u) || (val == 0xe0u)))
+        d->sdip_bank = (val >> 6) & 1u;
+}
+
+/* PC-9821As: its settings are in battery RAM of 32 pages.  Writing 046Ch picks
+ * a page and goes back to its first byte; each access to 0468h then moves on
+ * by one.  The ITF (bank 4) checks the first byte of pages 02h-1Eh (015Bh) and
+ * 256 bytes of page 1Fh (01E2h).  Its switches are in page 02h from byte 2:
+ * seven values, AAh, 55h and a byte that makes the sum zero (0339h-036Ah),
+ * with the defaults at 03F0h.  The board has no wires from them to the ports
+ * that show DIP switches: the ITF writes the value for port 31h there itself. */
+static uint8_t
+pc98_cfg468_in(UNUSED(uint16_t port), void *priv)
+{
+    pc98_mb_t    *d   = priv;
+    const uint8_t val = d->cfg468[d->cfg468_page][d->cfg468_pos];
+
+    (void) port;
+    d->cfg468_pos = (d->cfg468_pos + 1u) & 0x1ffu;
+    return val;
+}
+
+static void
+pc98_cfg468_out(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_mb_t *d = priv;
+
+    if (port == 0x046c) {
+        d->cfg468_page = val & 0x1fu;
+        d->cfg468_pos  = 0;
+        return;
+    }
+    d->cfg468[d->cfg468_page][d->cfg468_pos] = val;
+    d->cfg468_pos                            = (d->cfg468_pos + 1u) & 0x1ffu;
 }
 
 static uint8_t
@@ -282,7 +351,10 @@ pc98_mb_sdip(const void *priv, unsigned index)
 void
 pc98_sdip_install_io(pc98_mb_t *d)
 {
-    if (d->model == PC98_MODEL_DA) {
+    if (pc98_has(d->model, PC98_FEAT_CFG_468)) {
+        io_sethandler(0x0468, 1, pc98_cfg468_in, NULL, NULL, pc98_cfg468_out, NULL, NULL, d);
+        io_sethandler(0x046c, 1, NULL, NULL, NULL, pc98_cfg468_out, NULL, NULL, d);
+    } else if (pc98_sdip_is_da(d->model)) {
         /* Three software-DIP bytes plus the stored 881Eh/8B1Eh; the DA
          * has no bank latch (bauxite wiki, Undoc2 io_sdip.txt). */
         io_sethandler(0x841e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
@@ -290,11 +362,13 @@ pc98_sdip_install_io(pc98_mb_t *d)
         io_sethandler(0x861e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
         io_sethandler(0x881e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
         io_sethandler(0x8b1e, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
-    } else if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
+    } else if (pc98_has(d->model, PC98_FEAT_SDIP24)) {
         for (uint16_t p = 0x841e; p <= 0x8f1e; p += 0x100)
             io_sethandler(p, 1, pc98_sdip_in, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
 
         io_sethandler(0x8f1f, 1, NULL, NULL, NULL, pc98_sdip_out, NULL, NULL, d);
+    }
+    if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
         io_sethandler(0x09a8, 1, pc98_display_frequency_in, NULL, NULL,
                       pc98_display_frequency_out, NULL, NULL, d);
     }
@@ -315,7 +389,7 @@ pc98_switches_init(pc98_mb_t *d)
      * again through port 467h before its protected-mode test.  The display
      * type itself reaches the firmware through port 431h bit 2. */
     d->dsw2 = 0xe3;
-    if (((d->model == PC98_MODEL_VX) || (d->model == PC98_MODEL_H98S)) && machine_get_config_int("gdc_clock_fast"))
+    if (((pc98_board(d->model) == PC98_MODEL_VX) || (d->model == PC98_MODEL_H98S)) && machine_get_config_int("gdc_clock_fast"))
         d->dsw2 &= ~0x80u;
     if (d->video) {
         d->video->graph_clock_fast   = !(d->dsw2 & 0x80u);
@@ -324,13 +398,46 @@ pc98_switches_init(pc98_mb_t *d)
     /* The VX ships with SW3-1 and SW3-2 OFF. BEh D2 reads 0 for automatic
      * switching and D3 reads 1 for the 1MB startup preference. */
     d->dsw3 = PC98_VX_DSW3_DEFAULT;
-    if ((d->model == PC98_MODEL_VX) || (d->model == PC98_MODEL_H98S)) {
+    if ((pc98_board(d->model) == PC98_MODEL_VX) || (d->model == PC98_MODEL_H98S)) {
         if (machine_get_config_int("floppy_fixed_ports"))
             d->dsw3 |= 1u;
-    } else if (pc98_has(d->model, PC98_FEAT_EXT_IO)) {
-        if (!pc98_sdip_load(d))
+    } else if (pc98_has(d->model, PC98_FEAT_CFG_468)) {
+        FILE *f = nvr_fopen(pc98_sdip_filename(d->model), "rb");
+        if (!f || (fread(d->cfg468, 1, sizeof(d->cfg468), f) != sizeof(d->cfg468))) {
+            /* The ITF's own defaults, so that a new machine starts without
+             * asking for its switches to be set. */
+            static const uint8_t defaults[10] = { 0xc1, 0x8c, 0x80, 0x84, 0x00, 0x00, 0x00, 0xaa, 0x55, 0xb0 };
+            memset(d->cfg468, 0x00, sizeof(d->cfg468));
+            memcpy(&d->cfg468[2][1], defaults, sizeof(defaults));
+            /* Bit 2: normal mode.  Clear, the ITF goes on to the high-resolution
+             * one, a mode Beige doesn't have here. */
+            d->cfg468[0x1f][0] = 0x04;
+        }
+        if (f)
+            fclose(f);
+    } else if (pc98_has(d->model, PC98_FEAT_SDIP24)) {
+        if (!pc98_sdip_load(d)) {
+            /* The values the FS, US and Ce write themselves when the switches
+             * fail their parity check, which ends in a request to set them:
+             * start with them, as a machine from the shop. */
+            static const uint8_t defaults[24] = {
+                0x7f, 0xe3, 0x7f, 0x3e, 0xdc, 0x70, 0x39, 0x7c, 0x7f, 0x0b, 0xd0, 0xfe,
+                0x7f, 0x7f, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0xfe, 0x00
+            };
+            if (pc98_has(d->model, PC98_FEAT_SDIP_F6)) {
+                static const uint8_t fs_defaults[12] = {
+                    0x7f, 0xe3, 0x7f, 0x3e, 0xdc, 0x7f, 0xff, 0x7f, 0x7f, 0x7f, 0xfb, 0x7f
+                };
+                memcpy(d->sdip, defaults, sizeof(defaults));
+                if (d->model == PC98_MODEL_FS) {
+                    memcpy(d->sdip, fs_defaults, sizeof(fs_defaults));
+                    memset(&d->sdip[12], 0x80, 12);
+                } else if (d->model == PC98_MODEL_CE)
+                    d->sdip[1] = 0x63u;
+            }
             pc98_sdip_translate(d);
-    } else if (d->model == PC98_MODEL_DA) {
+        }
+    } else if (pc98_sdip_is_da(d->model)) {
         /* The DA setup menu stores five software-DIP bytes (841Eh/851Eh/861Eh
          * plus the extended 881Eh/8B1Eh storage) in battery-backed memory.
          * With no saved image, use the factory settings the boot ROM writes

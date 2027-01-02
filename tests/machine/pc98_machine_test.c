@@ -160,7 +160,40 @@ static fixture_t files[] = {
     { "roms/machines/pc9801vx/apc05.bin",                             0x8000,  26, 0 },
     { "roms/machines/pc9801vx/apc06.bin",                             0x8000,  27, 0 },
     { "roms/machines/pc9801vx/apc07.bin",                             0x8000,  28, 0 },
-    { "roms/machines/pc9801vx/apc08.bin",                             0x8000,  29, 0 }
+    { "roms/machines/pc9801vx/apc08.bin",                             0x8000,  29, 0 },
+    { "roms/machines/pc9801f/urm01-02.bin", 0x4000, 30, 0 },
+    { "roms/machines/pc9801f/urm02-02.bin", 0x4000, 31, 0 },
+    { "roms/machines/pc9801f/urm03-02.bin", 0x4000, 32, 0 },
+    { "roms/machines/pc9801f/urm04-02.bin", 0x4000, 33, 0 },
+    { "roms/machines/pc9801f/urm05-02.bin", 0x4000, 34, 0 },
+    { "roms/machines/pc9801f/urm06-02.bin", 0x4000, 35, 0 },
+    { "roms/machines/pc9801vm/cpu_board_3a_23c256e.bin", 0x8000, 36, 0 },
+    { "roms/machines/pc9801vm/cpu_board_2a_d23c256ec.bin", 0x8000, 37, 0 },
+    { "roms/machines/pc9801vm/cpu_board_4a_d23128ec.bin", 0x4000, 38, 0 },
+    { "roms/machines/pc9801vm/cpu_board_1a_23128e.bin", 0x4000, 39, 0 },
+    { "roms/machines/pc9801uv2/d23c256ec-164.bin", 0x8000, 40, 0 },
+    { "roms/machines/pc9801uv2/d23c256ec-165.bin", 0x8000, 41, 0 },
+    { "roms/machines/pc9801uv2/d23c128ec-195.bin", 0x4000, 42, 0 },
+    { "roms/machines/pc9801uv2/d23c128ec-196.bin", 0x4000, 43, 0 },
+    { "roms/machines/pc9801ux/itf_ux.rom", 0x8000, 44, 0 },
+    { "roms/machines/pc9801ux/bios_ux.rom", 0x18000, 45, 0 },
+    { "roms/machines/pc9801rs/itf_rs.rom", 0x8000, 46, 0 },
+    { "roms/machines/pc9801rs/bios_rs.rom", 0x18000, 47, 0 },
+    { "roms/machines/pc9801dx/hdk01_02.bin", 0x20000, 48, 0 },
+    { "roms/machines/pc9801dx/hdk02_02.bin", 0x20000, 49, 0 },
+    { "roms/machines/pc9801fs/kqx01_00.bin", 0x20000, 50, 0 },
+    { "roms/machines/pc9801fs/kqx02_00.bin", 0x20000, 51, 0 },
+    { "roms/machines/pc9801us/lrh8a00.bin", 0x80000, 52, 0 },
+    { "roms/machines/pc9801bx2/PC98BANK0.BIN", 0x8000, 53, 0 },
+    { "roms/machines/pc9801bx2/PC98BANK1.BIN", 0x8000, 54, 0 },
+    { "roms/machines/pc9801bx2/PC98BANK2.BIN", 0x8000, 55, 0 },
+    { "roms/machines/pc9801bx2/PC98BANK3.BIN", 0x8000, 56, 0 },
+    { "roms/machines/pc9801bx2/PC98BANK4.BIN", 0x8000, 57, 0 },
+    { "roms/machines/pc9801bx2/PC98BANK5.BIN", 0x8000, 58, 0 },
+    { "roms/machines/pc9801bx2/PC98BANK6.BIN", 0x8000, 59, 0 },
+    { "roms/machines/pc9801bx2/PC98BANK7.BIN", 0x8000, 60, 0 },
+    { "roms/machines/pc9821as/mvs0100-1.bin", 0x80000, 61, 0 },
+    { "roms/machines/pc9821ce/nyf5200_d27c4000d-15.bin", 0x80000, 62, 0 }
 };
 static uint8_t
 pattern(unsigned seed, unsigned pos)
@@ -658,10 +691,91 @@ test_roms(void)
     CHECK(pc98_ipl_window_offset(0x1000000u) == UINT32_MAX);
 }
 
+/* The machines whose firmware is only put together from its chips: every file
+   is needed, and each byte lands where the board has it. */
+static void
+test_cbus_firmware(void)
+{
+    static const struct {
+        pc98_model_t model;
+        const char  *name;
+    } sets[] = {
+        { PC98_MODEL_F,   "pc9801f"   }, { PC98_MODEL_VM, "pc9801vm" }, { PC98_MODEL_UV2, "pc9801uv2" },
+        { PC98_MODEL_UX,  "pc9801ux"  }, { PC98_MODEL_RS, "pc9801rs" }, { PC98_MODEL_DX,  "pc9801dx"  },
+        { PC98_MODEL_FS,  "pc9801fs"  }, { PC98_MODEL_US, "pc9801us" }, { PC98_MODEL_BX2, "pc9801bx2" },
+        { PC98_MODEL_AS,  "pc9821as"  }, { PC98_MODEL_CE, "pc9821ce" }
+    };
+    const unsigned count = sizeof(files) / sizeof(files[0]);
+
+    CHECK(pc98_model_name(PC98_MODEL_VX) == NULL && pc98_model_name(PC98_MODEL_AP2) == NULL);
+    for (unsigned m = 0; m < sizeof(sets) / sizeof(sets[0]); m++) {
+        char     dir[64];
+        unsigned first = count, n = 0;
+        uint8_t *banks = NULL;
+
+        CHECK(pc98_model_name(sets[m].model) && !strcmp(pc98_model_name(sets[m].model), sets[m].name));
+        snprintf(dir, sizeof(dir), "roms/machines/%s/", sets[m].name);
+        for (unsigned i = 0; i < count; i++) {
+            files[i].present = !strncmp(files[i].path, dir, strlen(dir));
+            if (files[i].present && !n++)
+                first = i;
+        }
+        CHECK(n > 0);
+        for (unsigned i = first; i < first + n; i++) {
+            files[i].present = 0;
+            CHECK(!pc98_ipl_available_for_model(sets[m].model));
+            CHECK(pc98_ipl_load_for_model(sets[m].model, &banks) == NULL && banks == NULL);
+            files[i].present = 1;
+        }
+        CHECK(pc98_ipl_available_for_model(sets[m].model));
+        uint8_t       *ipl = pc98_ipl_load_for_model(sets[m].model, &banks);
+        const unsigned s   = files[first].seed;
+        CHECK(ipl != NULL);
+        if (!ipl)
+            continue;
+        switch (sets[m].model) {
+            case PC98_MODEL_F: /* E8000h, F0000h and F8000h, in both banks */
+                CHECK(ipl[0] == pattern(s, 0) && ipl[1] == pattern(s + 1, 0));
+                CHECK(ipl[0x8002] == pattern(s + 2, 1) && ipl[0x17fff] == pattern(s + 5, 0x3fff));
+                CHECK(!memcmp(ipl, ipl + PC98_IPL_WINDOW_SIZE, PC98_IPL_WINDOW_SIZE) && !banks);
+                break;
+            case PC98_MODEL_VM:
+            case PC98_MODEL_UV2: /* the first halves are at F0000h */
+                CHECK(ipl[0x8000] == pattern(s, 0) && ipl[0x8001] == pattern(s + 1, 0));
+                CHECK(ipl[0] == pattern(s, 0x4000) && ipl[0x17fff] == pattern(s + 3, 0x3fff));
+                CHECK(!memcmp(ipl, ipl + PC98_IPL_WINDOW_SIZE, PC98_IPL_WINDOW_SIZE) && !banks);
+                break;
+            case PC98_MODEL_UX:
+            case PC98_MODEL_RS:
+                CHECK(ipl[0x10000] == pattern(s, 0) && ipl[0x18000] == pattern(s + 1, 0) && !banks);
+                break;
+            case PC98_MODEL_DX:
+            case PC98_MODEL_FS: /* bank 4, the ITF, is 20000h into the pair */
+                CHECK(banks && banks[0] == pattern(s, 0) && banks[1] == pattern(s + 1, 0));
+                CHECK(ipl[0x10000] == pattern(s, 0x10000) && ipl[0x10001] == pattern(s + 1, 0x10000));
+                CHECK(pc98_da_cbus_rom() && !memcmp(pc98_da_cbus_rom(), banks, 0x10000));
+                break;
+            case PC98_MODEL_BX2:
+                CHECK(banks && banks[0x8000] == pattern(s + 1, 0) && ipl[0x10000] == pattern(s + 4, 0));
+                break;
+            default:
+                CHECK(banks && banks[5] == pattern(s, 5) && ipl[0x10000] == pattern(s, 0x20000));
+                CHECK(ipl[0x2ffff] == pattern(s, 0x3ffff));
+                CHECK((pc98_da_cbus_rom() != NULL) == (sets[m].model == PC98_MODEL_US));
+                break;
+        }
+        free(ipl);
+        free(banks);
+    }
+    for (unsigned i = 0; i < count; i++)
+        files[i].present = 0;
+}
+
 int
 main(void)
 {
     test_ini = ini_new();
+    test_cbus_firmware();
     test_cpus();
     test_vx_config();
     CHECK(sizeof(machines) / sizeof(machines[0]) == 6);

@@ -24,6 +24,8 @@ void *nec_pc98_get_video(const nec_pc98_t *d);
 pc98_model_t nec_pc98_get_model(const nec_pc98_t *d);
 void nec_pc98_reset_board(nec_pc98_t *d);
 void nec_pc98_update_sound_switch(nec_pc98_t *d);
+/* The Ce's sound choice: part 2 is the sound itself, 1 its BIOS. */
+void nec_pc98_set_board_sound(nec_pc98_t *d, uint8_t part, int on);
 /* DA 861Eh bit 5: open leaves 80000h-9FFFFh without RAM (512 KB base). */
 void nec_pc98_set_da_ram_hole(nec_pc98_t *d, int open);
 

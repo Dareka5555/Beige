@@ -138,6 +138,7 @@ add_library(dev OBJECT
     pc98_rtc.c
     pc98_sdip.c
     pc98_timer.c
+    pc9821ce_cfg.c
     pcf8573.c
     pcfxga.c
     pci_bridge.c
