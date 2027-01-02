@@ -101,6 +101,7 @@ extern const device_t pc98_artic_device;
 extern const device_t pc98_dma_device;
 extern const device_t pc98_fdc_interface_device;
 extern const device_t pc98_mbcfg_device;
+extern const device_t pc9821ce_cfg_device;
 extern const device_t pc98_pit_device;
 extern const device_t pc98_rtc_device;
 extern const device_t serial_pc98_device;

@@ -66,6 +66,7 @@ struct nec_pc98_t {
     uint8_t       *ipl;
     uint8_t       *firmware_banks;
     rom_t          sound_bios;
+    uint8_t        ce_sound_off; /* bit 1 the sound off, bit 0 its BIOS */
     rom_t          fdd_bios; /* F: the drive interface's */
     const uint8_t *ide_bios;
     uint8_t        ipl_bank;
@@ -555,7 +556,10 @@ nec_pc98_update_sound_switch(nec_pc98_t *d)
     /* SETUP stores inverted sound bits at CG 5620h, line 4 (RAM 409h):
      * 0 = disabled, 2 = sound without BIOS, 3 = sound with BIOS.
      * The firmware treats the remaining encoding, 1, as 3. */
-    const uint8_t sound = (uint8_t) ~d->video->backup_ram[0x409u] & 3u;
+    uint8_t sound = (uint8_t) ~d->video->backup_ram[0x409u] & 3u;
+    /* The Ce switches them elsewhere: see nec_pc98_set_ce_sound(). */
+    if (d->model == PC98_MODEL_CE)
+        sound = (d->ce_sound_off & 2u) ? 0u : (uint8_t) (3u & ~d->ce_sound_off);
     pc98_86_set_internal_enabled(sound != 0);
     if (d->sound_bios.rom) {
         if (sound & 1u)
@@ -563,6 +567,18 @@ nec_pc98_update_sound_switch(nec_pc98_t *d)
         else
             mem_mapping_disable(&d->sound_bios.mapping);
     }
+}
+
+/* The Ce's ITF puts the choice made in SETUP in two places: bit 3 of its
+ * settings register 10h turns the sound off (pc9821ce_cfg.c), and software DIP
+ * 841Eh bit 1 connects its BIOS, as on the DA. */
+void
+nec_pc98_set_ce_sound(nec_pc98_t *d, uint8_t part, int on)
+{
+    if (!d || (d->model != PC98_MODEL_CE))
+        return;
+    d->ce_sound_off = (uint8_t) ((d->ce_sound_off & ~part) | (on ? 0u : part));
+    nec_pc98_update_sound_switch(d);
 }
 
 static void

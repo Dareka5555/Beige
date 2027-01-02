@@ -118,6 +118,7 @@ pc98_sdip_translate(pc98_mb_t *d)
             d->dsw2 |= (uint8_t) ((d->sdip[3] & 0x20u) >> 1);
         d->dsw3 = ((d->sdip[2] & 3u) ^ 1u) | (d->sdip[2] & 0x7cu);
         nec_pc98_set_da_ram_hole(d->chipset, !(d->sdip[2] & 0x20u));
+        nec_pc98_set_ce_sound(d->chipset, 1, !!(d->sdip[0] & 0x02u));
     }
     pc98_switches_changed(d);
     if (d->video) {

@@ -22,3 +22,9 @@ target_compile_features(pc98_mouse_tests PRIVATE c_std_11)
 enable_test_ipo(pc98_mouse_tests)
 target_compile_definitions(pc98_mouse_tests PRIVATE "$<$<CONFIG:Release>:RELEASE_BUILD>")
 add_test(NAME pc98_mouse COMMAND pc98_mouse_tests)
+
+add_executable(pc9821ce_cfg_tests ../pc9821ce_cfg_test.c)
+target_include_directories(pc9821ce_cfg_tests PRIVATE ../../../src/include
+    ${CMAKE_CURRENT_BINARY_DIR}/include ${PROJECT_BINARY_DIR}/src/include)
+target_compile_features(pc9821ce_cfg_tests PRIVATE c_std_11)
+add_test(NAME pc9821ce_cfg COMMAND pc9821ce_cfg_tests)

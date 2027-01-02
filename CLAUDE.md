@@ -4974,6 +4974,15 @@ v1aud-dos`, F8 ->
   The keyboard port is PS/2: `machine_takes_keyboard()` keeps the AT and AX keyboards out of Settings and moves an old config to
   PS/2, so Teradrive rigs have `keyboard_ps2`, not the AT keyboard other rigs get. Tests: `Test-Programs\Teradrive\stage6`.
 
+- Eleven more PC-98s (2027-01-02, branch `pc98-new`; report `Reports\Boards and chipsets\PC-98 new machines 2027-01-02.md`): PC-9801F,
+  VM, UV2, UX, RS, DX, FS, US, BX2, PC-9821As and Ce, all in `src/machine/m_pc98cbus.c` with one table of ROM sets in `src/mem/pc98_rom.c`
+  (`pc98_sets[]`: how the chips go together). `pc98_board(model)` says which older board a model behaves as (F to RS the VX's, DX to US the DA's);
+  BX2, As and Ce have the newer I/O (`PC98_FEAT_EXT_IO`). Ask `pc98_has()` for a feature rather than comparing models.
+  The F's BIOS has no floppy code: the drives' interfaces carry it (D6000h the built-in 640 KB drives, D7000h the 1 MB unit), and which one is there
+  follows the type of its drives. The As's BIOS counts to 15 MB at most. The BX2's DRAM rows are 4 MB at most.
+  The Ce keeps its settings in a serial EEPROM behind AC6Ch/AC6Eh (`src/device/pc9821ce_cfg.c`), not in the CG's backup RAM as the Ap2 and An do;
+  the same registers reset the processor, which its setup menu and CPU mode need. Not emulated: the As's high-resolution mode.
+
 ## Layout and the staged rig
 The workspace is the folder this repository is checked out in (as `Github\`). Paths in this file such as `Reports\...`,
 `Info\...` or `Work-Rigs\...` are in the workspace, not in the repository; `Beige-roms\` and `Roms\` are beside it.
