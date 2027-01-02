@@ -125,6 +125,7 @@ void video_inform_card(video_timing_t *timing, const video_timings_t *desc, int 
 void video_wait_for_buffer_monitor(monitor_t *monitor) { (void) monitor; }
 void video_blit_memtoscreen_monitor(int x, int y, int w, int h, monitor_t *monitor) { (void) x; (void) y; (void) w; (void) h; (void) monitor; blits++; }
 uint8_t video_force_resize_get_monitor(monitor_t *monitor) { (void) monitor; return 0; }
+int  video_set_override(int val) { (void) val; return 0; }
 void video_force_resize_set_monitor(uint8_t res, monitor_t *monitor) { (void) res; (void) monitor; }
 void set_screen_size_monitor(int x, int y, monitor_t *monitor) { (void) x; (void) y; (void) monitor; }
 void video_lightpen_hsync(monitor_t *monitor) { (void) monitor; }

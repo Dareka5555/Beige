@@ -377,7 +377,8 @@ pc98_cpu_itf_in(uint16_t port, void *priv)
         return val;
     }
 
-    if ((d->model == PC98_MODEL_BX2) || (d->model == PC98_MODEL_AS) || (d->model == PC98_MODEL_CE))
+    if ((d->model == PC98_MODEL_BX2) || (d->model == PC98_MODEL_AS) || (d->model == PC98_MODEL_CE) ||
+        (d->model == PC98_MODEL_CE2))
         return pc98_onboard_ide_present(0) ? 0x49 : 0x69;
 
     /* The ITFs of the An (F800:1D6B, 332A) and the Ap2 (F800:1C7D, 3390)

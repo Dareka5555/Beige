@@ -193,7 +193,25 @@ static fixture_t files[] = {
     { "roms/machines/pc9801bx2/PC98BANK6.BIN", 0x8000, 59, 0 },
     { "roms/machines/pc9801bx2/PC98BANK7.BIN", 0x8000, 60, 0 },
     { "roms/machines/pc9821as/mvs0100-1.bin", 0x80000, 61, 0 },
-    { "roms/machines/pc9821ce/nyf5200_d27c4000d-15.bin", 0x80000, 62, 0 }
+    { "roms/machines/pc9821ce/nyf5200_d27c4000d-15.bin", 0x80000, 62, 0 },
+    { "roms/machines/pc286vs/a2_wvs.2e", 0x20000, 63, 0 },
+    { "roms/machines/pc386m/cwma-a02.bin", 0x20000, 64, 0 },
+    { "roms/machines/pc9801_1982/ruq1f-06.bin", 0x2000, 65, 0 },
+    { "roms/machines/pc9801_1982/ruq4h-06.bin", 0x2000, 66, 0 },
+    { "roms/machines/pc9801_1982/ruq1g-06.bin", 0x2000, 67, 0 },
+    { "roms/machines/pc9801_1982/ruq4g-06.bin", 0x2000, 68, 0 },
+    { "roms/machines/pc9801_1982/ruq2d-06.bin", 0x2000, 69, 0 },
+    { "roms/machines/pc9801_1982/ruq4b-06.bin", 0x2000, 70, 0 },
+    { "roms/machines/pc9801_1982/ruq2e-06.bin", 0x2000, 71, 0 },
+    { "roms/machines/pc9801_1982/ruq4d-06.bin", 0x2000, 72, 0 },
+    { "roms/machines/pc9801_1982/ruq2f-06.bin", 0x2000, 73, 0 },
+    { "roms/machines/pc9801_1982/ruq4e-06.bin", 0x2000, 74, 0 },
+    { "roms/machines/pc9801_1982/ruq2g-06.bin", 0x2000, 75, 0 },
+    { "roms/machines/pc9801_1982/ruq4f-06.bin", 0x2000, 76, 0 },
+    { "roms/machines/pc9821ce2/itf_ce2.rom", 0x8000, 77, 0 },
+    { "roms/machines/pc9821ce2/bios_ce2.rom", 0x18000, 78, 0 },
+    { "roms/machines/pc9821ce2/d8000.rom", 0x8000, 79, 0 },
+    { "roms/machines/pc9821xa16/g8yewa_a1_wsg8b01.bin", 0x40000, 80, 0 }
 };
 static uint8_t
 pattern(unsigned seed, unsigned pos)
@@ -703,7 +721,10 @@ test_cbus_firmware(void)
         { PC98_MODEL_F,   "pc9801f"   }, { PC98_MODEL_VM, "pc9801vm" }, { PC98_MODEL_UV2, "pc9801uv2" },
         { PC98_MODEL_UX,  "pc9801ux"  }, { PC98_MODEL_RS, "pc9801rs" }, { PC98_MODEL_DX,  "pc9801dx"  },
         { PC98_MODEL_FS,  "pc9801fs"  }, { PC98_MODEL_US, "pc9801us" }, { PC98_MODEL_BX2, "pc9801bx2" },
-        { PC98_MODEL_AS,  "pc9821as"  }, { PC98_MODEL_CE, "pc9821ce" }
+        { PC98_MODEL_AS,  "pc9821as"  }, { PC98_MODEL_CE, "pc9821ce" },
+        { PC98_MODEL_286VS, "pc286vs" }, { PC98_MODEL_386M, "pc386m" },
+        { PC98_MODEL_9801, "pc9801_1982" }, { PC98_MODEL_CE2, "pc9821ce2" },
+        { PC98_MODEL_XA16, "pc9821xa16" }
     };
     const unsigned count = sizeof(files) / sizeof(files[0]);
 
@@ -754,6 +775,25 @@ test_cbus_firmware(void)
                 CHECK(banks && banks[0] == pattern(s, 0) && banks[1] == pattern(s + 1, 0));
                 CHECK(ipl[0x10000] == pattern(s, 0x10000) && ipl[0x10001] == pattern(s + 1, 0x10000));
                 CHECK(pc98_da_cbus_rom() && !memcmp(pc98_da_cbus_rom(), banks, 0x10000));
+                break;
+            case PC98_MODEL_9801: /* six pairs of 8 KiB from E8000h, in both banks */
+                CHECK(ipl[0] == pattern(s, 0) && ipl[1] == pattern(s + 1, 0));
+                CHECK(ipl[0x4002] == pattern(s + 2, 1) && ipl[0x17fff] == pattern(s + 11, 0x1fff));
+                CHECK(!memcmp(ipl, ipl + PC98_IPL_WINDOW_SIZE, PC98_IPL_WINDOW_SIZE) && !banks);
+                break;
+            case PC98_MODEL_286VS:
+            case PC98_MODEL_386M: /* F8000h, E8000h, F0000h, and setup at F8000h in bank 1 */
+                CHECK(ipl[0x10000] == pattern(s, 0) && ipl[0x28000] == pattern(s, 0x18000) && !banks);
+                CHECK(ipl[0] == pattern(s, 0x8000) && ipl[0xffff] == pattern(s, 0x17fff));
+                CHECK(!memcmp(ipl, ipl + PC98_IPL_WINDOW_SIZE, 0x10000));
+                break;
+            case PC98_MODEL_XA16: /* each half has its four banks backwards */
+                CHECK(banks && banks[0] == pattern(s, 0x18000) && banks[0x18000] == pattern(s, 0));
+                CHECK(ipl[0x10000] == pattern(s, 0x38000) && ipl[0x2ffff] == pattern(s, 0x27fff));
+                break;
+            case PC98_MODEL_CE2: /* banks 4, 5-7 and 3; nothing is known of 0-2 */
+                CHECK(ipl[0x10000] == pattern(s, 0) && ipl[0x18000] == pattern(s + 1, 0));
+                CHECK(banks && banks[0x18000] == pattern(s + 2, 0) && banks[0] == 0xff && banks[0x17fff] == 0xff);
                 break;
             case PC98_MODEL_BX2:
                 CHECK(banks && banks[0x8000] == pattern(s + 1, 0) && ipl[0x10000] == pattern(s + 4, 0));

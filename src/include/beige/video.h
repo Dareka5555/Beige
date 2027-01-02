@@ -758,6 +758,8 @@ extern const device_t tgui9440_onboard_pci_device;
 extern const device_t tgui9660_pci_device;
 extern const device_t tgui9660_onboard_pci_device;
 extern const device_t tgui9680_pci_device;
+extern const device_t tgui9680_pc98_device;
+extern void           tgui_pc98_select_output(void *priv, int selected);
 
 /* Weitek Power 9000 (Beige: vid_oak_oti.c) */
 extern const device_t p9000_viper_vlb_device;

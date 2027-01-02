@@ -6,9 +6,11 @@
 #
 # Windows and Linux are published as soon as both are done, with whichever of them
 # built; macOS is added when it is ready, as its runners can take long to come.
-# The owner's server builds the same commit for Haiku meanwhile, and the packages are
-# added after this run (tools/clau-weekly-haiku.sh, which looks for a run called
-# "Weekly build" and its "Packages / ..." jobs: keep those names).
+# The Haiku packages are built at the same time on the owner's server, the only
+# self-hosted runner, and added last. The server's own check
+# (tools/clau-runner-guard.ps1) refuses every job but this workflow's on master, so
+# a trial from another branch has no Haiku packages. With the server off the job
+# waits for it, up to 24 hours.
 #
 # By hand:  gh workflow run weekly.yml                    a trial: builds, publishes nothing
 #           gh workflow run weekly.yml -f publish=true    a weekly now
@@ -83,6 +85,36 @@ jobs:
       build: ${{ github.run_number }}
       ref: ${{ needs.plan.outputs.sha }}
 
+  haiku:
+    name: Haiku x86_64
+    needs: plan
+    if: ${{ needs.plan.outputs.go == 'true' && github.ref == 'refs/heads/master' }}
+    runs-on: beige-haiku
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0  # haiku-release.sh needs the release tags
+          persist-credentials: false
+      - name: Build in the Haiku VM
+        env:
+          HAIKU_SERVER: local  # its workspace: BEIGE_SERVER_WS in the runner's .env
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          rm -rf packages
+          bash tools/haiku-release.sh "$TAG" "$GITHUB_RUN_NUMBER" "$SHA" packages
+      - uses: actions/upload-artifact@v5
+        with:
+          name: haiku-x86_64
+          path: packages/*.hpkg
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Notes and pre-release
     needs: [plan, packages]
@@ -138,3 +170,27 @@ jobs:
           path: assets
           merge-multiple: true
       - run: bash tools/clau-weekly.sh add "$TAG" "macOS arm64" assets
+
+  # Last, as it edits the same page as the macOS job.
+  add-haiku:
+    name: Add Haiku
+    needs: [plan, publish, add-macos, haiku]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.plan.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: haiku-x86_64
+          path: assets
+          merge-multiple: true
+      - run: |
+          bash tools/clau-weekly.sh add "$TAG" "Haiku x86_64 (Qt)" assets
+          bash tools/clau-weekly.sh add "$TAG" "Haiku x86_64 (native)" assets

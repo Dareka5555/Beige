@@ -14,6 +14,7 @@
 #include <beige/m_pc98.h>
 #include <beige/nec_pc98.h>
 #include <beige/machine.h>
+#include <beige/pci.h>
 #include <beige/pc98_rom.h>
 #include <beige/vid_pc98.h>
 #include <beige/sound.h>
@@ -142,6 +143,11 @@ PC98_MACHINE_DEVICE(pc9801us, "NEC PC-9801US", pc98_sound_config);
 PC98_MACHINE_DEVICE(pc9801bx2, "NEC PC-9801BX2", pc98_plain_config);
 PC98_MACHINE_DEVICE(pc9821as, "NEC PC-9821As", pc98_plain_config);
 PC98_MACHINE_DEVICE(pc9821ce, "NEC PC-9821Ce", pc98_plain_config);
+PC98_MACHINE_DEVICE(pc286vs, "Epson PC-286VS", pc98_switch_config);
+PC98_MACHINE_DEVICE(pc386m, "Epson PC-386M", pc98_switch_config);
+PC98_MACHINE_DEVICE(pc9801_1982, "NEC PC-9801", pc98_switch_config);
+PC98_MACHINE_DEVICE(pc9821ce2, "NEC PC-9821Ce2", pc98_plain_config);
+PC98_MACHINE_DEVICE(pc9821xa16, "NEC PC-9821Xa16", pc98_plain_config);
 
 static const device_t pc98_cbus_motherboard_device = {
     .name          = "NEC PC-98 motherboard",
@@ -171,14 +177,26 @@ machine_pc98_cbus_init(const machine_t *model)
     nec_pc98_t *chipset = (nec_pc98_t *) device_add_params(&pc98_cbus_chipset_device, (void *) (uintptr_t) type);
     if (!chipset)
         return 0;
+    if (pc98_has(type, PC98_FEAT_PCI)) {
+        pci_init(PCI_CONFIG_TYPE_1);
+        pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+        pci_register_slot(0x06, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+        pci_register_slot(0x07, PCI_CARD_BRIDGE, 0, 0, 0, 0);
+        pci_register_slot(0x08, PCI_CARD_VIDEO, 3, 4, 1, 2);
+        pci_register_slot(0x0b, PCI_CARD_NORMAL, 1, 2, 3, 4);
+        pci_register_slot(0x0c, PCI_CARD_NORMAL, 2, 3, 4, 1);
+        device_add(&i430hx_device);
+        device_add(&pc98_pci_device);
+    }
     void *video = device_add(model->vid_device);
     if (!video)
         return 0;
     nec_pc98_attach_video(chipset, video);
     void *motherboard = device_add_params(&pc98_cbus_motherboard_device, chipset);
-    if (pc98_has(type, PC98_FEAT_EXT_IO))
+    if (pc98_has(type, PC98_FEAT_EXT_IO) && !pc98_has(type, PC98_FEAT_PCI))
         device_add((type == PC98_MODEL_BX2) ? &pc9801bx2_cache_device :
-                   ((type == PC98_MODEL_CE) ? &pc9821ce_cache_device : &pc9821as_cache_device));
+                   (type == PC98_MODEL_CE) ? &pc9821ce_cache_device :
+                   (type == PC98_MODEL_CE2) ? &pc9821_cache_device : &pc9821as_cache_device);
     if (type == PC98_MODEL_CE)
         device_add_params(&pc9821ce_cfg_device, chipset);
     else if (type == PC98_MODEL_AS)

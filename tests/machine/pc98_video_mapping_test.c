@@ -62,6 +62,15 @@ video_set_override_handler(void *priv, void (*set_override)(void *, int))
     (void) set_override;
 }
 
+static int pci_output = -1;
+
+void
+tgui_pc98_select_output(void *priv, int selected)
+{
+    (void) priv;
+    pci_output = selected;
+}
+
 static bool           wab_window_enabled;
 static uint32_t       wab_prefix;
 const device_t        s3_pc9821ap2_device       = { .internal_name = "s3_pc9821ap2" };
@@ -287,6 +296,11 @@ void
 smi_raise(void)
 {
 }
+int mem_a20_alt, mem_a20_key, mem_a20_chipset;
+void
+mem_a20_recalc(void)
+{
+}
 void
 flushmmucache(void)
 {
@@ -490,6 +504,44 @@ free_video_core(pc98_beige_t *d)
 {
     pc98_video_destroy(&d->core);
     free(d);
+}
+
+/* The PC-386M's 256-colour palette takes the 16-colour one's ports while 0C06h
+ * selects it, and the PC-9821Xa16 reads A1h back. */
+static void
+test_epson_and_xa16_ports(void)
+{
+    pc98_beige_t *d = new_video_core();
+
+    pc98_video_out8(&d->core, 0x6a, 1);
+    pc98_video_out8(&d->core, 0xa8, 5);
+    pc98_video_out8(&d->core, 0xaa, 7);
+    pc98_epson_mode_out(0x0c06, 0xd8, d);
+    pc98_video_out8(&d->core, 0xa8, 0xc5);
+    pc98_video_out8(&d->core, 0xaa, 0x81);
+    pc98_video_out8(&d->core, 0xac, 0x82);
+    pc98_video_out8(&d->core, 0xae, 0x83);
+    CHECK(d->core.epson_palette[0xc5][1] == 0x81 && d->core.epson_palette[0xc5][0] == 0x82);
+    CHECK(d->core.epson_palette[0xc5][2] == 0x83);
+    CHECK(d->core.palette_index == 5 && d->core.analog_palette[5][1] == 7);
+    pc98_epson_mode_out(0x0c06, 0x00, d); /* no other value changes it */
+    CHECK(d->core.epson_palette_select);
+    pc98_epson_mode_out(0x0c06, 0x4d, d);
+    pc98_video_out8(&d->core, 0xaa, 9);
+    CHECK(d->core.analog_palette[5][1] == 9 && d->core.epson_palette[0xc5][1] == 0x81);
+
+    pc98_video_out8(&d->core, 0xa1, 0x5a);
+    CHECK(pc98_video_in8(&d->core, 0xa1) == 0xff);
+    d->core.model = PC98_MODEL_XA16;
+    CHECK(pc98_video_in8(&d->core, 0xa1) == 0x5a);
+
+    d->pci_gpu = &gpu_token;
+    display_relay_out(0x0fac, 0x02, d);
+    CHECK(pci_output == 1 && (display_relay_in(0x0fac, d) == 0xfe));
+    display_relay_out(0x0fac, 0x00, d);
+    CHECK(pci_output == 0);
+    d->pci_gpu = NULL;
+    free_video_core(d);
 }
 
 static void
@@ -1798,6 +1850,7 @@ main(void)
     test_ap2_wab();
     test_undocumented_video_ports();
     test_onboard_gd5430();
+    test_epson_and_xa16_ports();
     ram_remaps = 0;
     test_bx4_simm();
     test_board_memory_ports();

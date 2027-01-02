@@ -1062,6 +1062,49 @@ test_selected_drive_ready(void)
     fifo_close(f.fifo_p);
 }
 
+/* READY on the 1 MB interface is the PC-386M's alone; its BIOS waits for it. */
+static void
+test_386m_ready(void)
+{
+    pc98_mb_t b;
+    fdc_t     f;
+    setup(&b, &f);
+    fdd_set_type(&drives[1], pc98_floppy_type());
+    fdc_out(0xbe, 0, b.fdc);
+    fdc_out(0xcc, 0x18, b.fdc); /* motor on */
+    fdc_out(0xbe, 0x03, b.fdc);
+    for (int m = 0; m < 2; m++) {
+        ((pc98_fdc_t *) b.fdc)->model = m ? PC98_MODEL_386M : PC98_MODEL_VX;
+        drives[0].empty               = 1;
+        CHECK(fdc_in(0x94, b.fdc) != 0xff && !(fdc_in(0x94, b.fdc) & 0x10));
+        drives[0].empty        = 0;
+        drives[0].ready_spinup = 0;
+        CHECK(!!(fdc_in(0x94, b.fdc) & 0x10) == m);
+    }
+    fifo_close(f.fifo_p);
+}
+
+/* The machines with their floppy BIOS in a ROM of its own have two separate
+ * interfaces: BEh doesn't move the drives from one to the other. */
+static void
+test_fixed_interfaces(void)
+{
+    static const pc98_model_t models[] = { PC98_MODEL_F, PC98_MODEL_9801, PC98_MODEL_VX };
+    pc98_mb_t                 b;
+    fdc_t                     f;
+    setup(&b, &f);
+    for (unsigned m = 0; m < sizeof(models) / sizeof(models[0]); m++) {
+        pc98_fdc_t *d = (pc98_fdc_t *) b.fdc;
+        d->model      = models[m];
+        d->fdc_mode   = PC98_FDC_MODE_FDE | PC98_FDC_MODE_PE;
+        CHECK(pc98_has(models[m], PC98_FEAT_FDD_ROM) == (m < 2));
+        fdc_out(0xbe, 0, b.fdc);
+        CHECK((fdc_in(0x94, b.fdc) != 0xff) == (m < 2));
+        CHECK((fdc_in(0xcc, b.fdc) == 0xff) == (m < 2));
+    }
+    fifo_close(f.fifo_p);
+}
+
 static void
 test_specify_dma_mode(void)
 {
@@ -2979,6 +3022,8 @@ main(void)
     test_port_exchange();
     test_fixed_port_selection();
     test_selected_drive_ready();
+    test_386m_ready();
+    test_fixed_interfaces();
     test_empty_drive_read_id();
     test_specify_dma_mode();
     test_live_route_access();

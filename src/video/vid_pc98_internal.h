@@ -101,6 +101,7 @@ struct pc98_beige_t {
     uint8_t          output_override;
     uint8_t          memsw_dirty;
     void            *wab_gpu;
+    void *pci_gpu; /* the on-board PCI accelerator */
     mem_mapping_t    wab_map;
     uint8_t          wab_index;
     uint8_t          wab_regs[5];
