@@ -14,7 +14,8 @@
 # requirement.
 #
 # The Qt build is packaged as "beige", the native Be API build as
-# "beige_native". Both install /bin/Beige, so they conflict with each other.
+# "beige_native". Each has a program name, folder, command and Deskbar entry of
+# its own, so both can be installed together: no file may be in both packages.
 
 set -euo pipefail
 
@@ -27,8 +28,8 @@ out=${3:-$PWD/dist}
 src=$(cd "$(dirname "$0")/.." && pwd)
 
 case $variant in
-    qt)     pkg=beige;        other=beige_native; ui="Qt 6 user interface" ;;
-    native) pkg=beige_native; other=beige;        ui="native Haiku (Be API) user interface" ;;
+    qt)     pkg=beige;        app=Beige;          cmd=Beige;        ui="Qt 6 user interface" ;;
+    native) pkg=beige_native; app="Beige Native"; cmd=Beige_native; ui="native Haiku (Be API) user interface" ;;
     *)      die "variant must be qt or native" ;;
 esac
 
@@ -82,14 +83,14 @@ echo "==> $pkg $version-$pkgrev for Haiku $haiku or newer, requires: ${requires[
 
 # --- package contents -----------------------------------------------------
 root=$work/root
-mkdir -p "$root/apps/Beige" "$root/bin" "$root/data/deskbar/menu/Applications" \
+mkdir -p "$root/apps/$app" "$root/bin" "$root/data/deskbar/menu/Applications" \
          "$root/documentation/packages/$pkg"
-cp "$bin" "$root/apps/Beige/Beige"
+cp "$bin" "$root/apps/$app/$app"
 # The icon and signature attributes, from the resources the build added.
-mimeset -f "$root/apps/Beige/Beige"
-strip "$root/apps/Beige/Beige"
-ln -s ../apps/Beige/Beige "$root/bin/Beige"
-ln -s ../../../../apps/Beige/Beige "$root/data/deskbar/menu/Applications/Beige"
+mimeset -f "$root/apps/$app/$app"
+strip "$root/apps/$app/$app"
+ln -s "../apps/$app/$app" "$root/bin/$cmd"
+ln -s "../../../../apps/$app/$app" "$root/data/deskbar/menu/Applications/$app"
 cp "$src/COPYING" "$root/documentation/packages/$pkg/"
 
 zipnote=
@@ -110,10 +111,15 @@ https://github.com/BeigeEmu/Beige-romset and put the files in
 
 or in a "roms" folder next to the Beige binary.
 
-The .hpkg installs Beige in /boot/system/apps/Beige, adds it to the Deskbar
-menu and pulls in the libraries it needs. Install it with
+The .hpkg installs Beige in "/boot/system/apps/$app", adds it to the Deskbar
+menu as "$app", with the command "$cmd" for the Terminal, and pulls in the
+libraries it needs. Install it with
 
     pkgman install ./$pkg-$version-$pkgrev-$arch.hpkg
+
+The Qt package (beige) and the native one (beige_native) can be installed
+together. They share their settings, ROMs and machines: don't run the same
+machine in both at once.
 
 ${zipnote}Keyboard capture: while the mouse is captured, the system shortcuts
 (Command+F-keys, Ctrl+Tab and so on) go to the emulated machine when the
@@ -138,15 +144,12 @@ cp "$readme" "$root/documentation/packages/$pkg/"
     echo "urls { \"https://github.com/BeigeEmu/Beige\" }"
     echo "provides {"
     echo "    $pkg = $version"
-    echo "    cmd:Beige = $version"
-    echo "    app:Beige = $version"
+    echo "    cmd:$cmd = $version"
+    echo "    app:$cmd = $version"
     echo "}"
     echo "requires {"
     echo "    haiku >= $haiku"
     for r in "${requires[@]}"; do echo "    $r"; done
-    echo "}"
-    echo "conflicts {"
-    echo "    $other"
     echo "}"
 } > "$work/.PackageInfo"
 
@@ -161,7 +164,7 @@ echo "==> $hpkg"
 
 zipdir=$work/zip/Beige
 mkdir -p "$zipdir"
-cp "$root/apps/Beige/Beige" "$src/COPYING" "$readme" "$zipdir/"
+cp "$root/apps/$app/$app" "$src/COPYING" "$readme" "$zipdir/"
 zip=$out/Beige-Haiku-$variant-$version-$arch.zip
 rm -f "$zip"
 (cd "$work/zip" && zip -qry "$zip" Beige)

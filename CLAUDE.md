@@ -2025,7 +2025,9 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
   `NEW_DYNAREC=OFF` must be reconfigured. Releases up to 2.1.5.1 (Xeon3D/86Box-Next) used the old one.
 - Haiku (2026-11-16, from the Haiku work on the 86Box fork, Xeon3D/86Box `haiku-release`): two builds for
   Haiku R1/beta6 x86_64 -- Qt (`-D QT=ON -D USE_QT6=ON`, package `beige`) and a native Be API UI
-  (`-D HAIKU_NATIVE=ON`, `src/haiku/`, package `beige_native`; they conflict, both install /bin/Beige). The native
+  (`-D HAIKU_NATIVE=ON`, `src/haiku/`, package `beige_native`). Both can be installed together since
+  2027-01-02: Qt is `apps/Beige/Beige`, `/bin/Beige`, "Beige" in the Deskbar; native is `apps/Beige Native/Beige Native`,
+  `/bin/Beige_native`, "Beige Native" (`tools/haiku-package.sh` renames the program; no file may be in both). The native
   UI was written against upstream's newer 86Box and uses Beige's `runctl.c` (its stand-in `haiku_runctl.cpp` is gone since
   2026-12-07) and the platform files of `src/sdl` and `src/plat` (`HAIKU_NATIVE_PATHS` leaves out what
   `src/haiku` has itself). Since 2026-12-22 it has what the Qt UI has (USB, PCMCIA, modems, Guest Tools, I/O boards,

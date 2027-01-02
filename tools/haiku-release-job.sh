@@ -89,10 +89,11 @@ done
 for f in "$work"/src/dist-haiku/*.hpkg; do
     n=$(basename "$f")
     case $n in beige-"$RELEASE"-*|beige_native-"$RELEASE"-*) ;; *) die "$n is not version $RELEASE" ;; esac
+    case $n in beige_native-*) app="Beige Native" ;; *) app=Beige ;; esac
     say "trying $n"
     sshpass -p vagrant scp -q -P "$HAIKU_VM_PORT" "${ssh_opts[@]:2}" "$f" user@127.0.0.1:/Work/smoke.hpkg 9>&-
     lines=$(vm "rm -rf /Work/smoke; mkdir -p /Work/smoke/roms && cd /Work/smoke && package extract /Work/smoke.hpkg >&2 &&
-        { timeout 60 apps/Beige/Beige --vmpath /Work/smoke --rompath /Work/smoke/roms --list-hardware /Work/smoke/hw.txt --noconfirm >&2 || true; }
+        { timeout 60 'apps/$app/$app' --vmpath /Work/smoke --rompath /Work/smoke/roms --list-hardware /Work/smoke/hw.txt --noconfirm >&2 || true; }
         wc -l < hw.txt; cd /; rm -rf /Work/smoke /Work/smoke.hpkg" | tr -dc 0-9)
     [ "${lines:-0}" -gt 1000 ] || die "$n does not run (${lines:-0} hardware lines)"
     say "$n runs ($lines hardware lines)"
