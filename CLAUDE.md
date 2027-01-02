@@ -2052,6 +2052,8 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
   and package with `tools/haiku-vm-build.sh` (a local Haiku VM, QEMU/KVM in WSL; releases: `tools/haiku-release.sh`); `tools/haiku-package.sh`
   runs inside it. Icon: `src/haiku/Beige.rdef`, by `src/haiku/png2hvif.py`: a large drawing traced from a 32x32 PNG and, below 30 pixels,
   `SMALL` from that script (level of detail); after a change there run it on the `.rdef` itself.
+  Qt's Ctrl is Haiku's Command key (the Alt key by default) and its Alt is Haiku's Control key: the menus show the right
+  keys by themselves, a shortcut written in a text needs `haiku_pressed_keys()` (`qt_mainwindow.cpp`).
 - CI: `release.yml` (below) and `tests.yml` run by hand; upstream's `cmake_*`/`codeql_*` workflows were deleted on
   2026-11-11. Only `weekly.yml` runs by itself (owner, 2026-12-31): every Saturday it builds what is on GitHub's `master`,
   unless nothing is new, as a pre-release on tag `weekly-YYYY-MM-DD` with a development title bar (`SLUG=Weekly-*` leaves

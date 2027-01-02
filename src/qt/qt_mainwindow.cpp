@@ -215,6 +215,26 @@ haiku_window(const QWidget *widget)
     return (BWindow *) widget->winId();
 }
 
+/* A shortcut with the keys the user has to press. Qt's Ctrl is Haiku's Command
+   key and its Alt is Haiku's Control key: on the usual keymap these are the Alt
+   and the Ctrl key, unless the user swapped them in Haiku. Qt's Haiku style
+   looks at the same key (5Ch, left Ctrl) for the shortcuts in the menus. */
+static QKeySequence
+haiku_pressed_keys(const QKeySequence &seq)
+{
+    uint32 control_key = 0x5c;
+    if (seq.isEmpty() || (get_modifier_key(B_LEFT_CONTROL_KEY, &control_key) != B_OK) || (control_key != 0x5c))
+        return seq;
+
+    const Qt::KeyboardModifiers held = seq[0].keyboardModifiers();
+    Qt::KeyboardModifiers       keys = held & ~(Qt::ControlModifier | Qt::AltModifier);
+    if (held & Qt::ControlModifier)
+        keys |= Qt::AltModifier;
+    if (held & Qt::AltModifier)
+        keys |= Qt::ControlModifier;
+    return QKeySequence(QKeyCombination(keys, seq[0].key()));
+}
+
 #    include <dlfcn.h>
 
 /* Ask app_server to send this window every key while the mouse is captured,
@@ -1472,7 +1492,11 @@ void
 MainWindow::updateMouseStrings()
 {
     const int     release_buttons = mouse_get_release_buttons();
-    const QString seq             = QKeySequence(acc_keys[FindAccelerator("release_mouse")].seq, QKeySequence::PortableText).toString(QKeySequence::NativeText);
+    QKeySequence  release_keys    = QKeySequence(acc_keys[FindAccelerator("release_mouse")].seq, QKeySequence::PortableText);
+#ifdef __HAIKU__
+    release_keys = haiku_pressed_keys(release_keys);
+#endif
+    const QString seq = release_keys.toString(QKeySequence::NativeText);
 
     if (release_buttons & MOUSE_RELEASE_MIDDLE)
         mouseStringCaptured = tr("Press %1 or middle button to release mouse").arg(seq);
