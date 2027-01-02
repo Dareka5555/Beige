@@ -6775,7 +6775,7 @@ const machine_t machines[] = {
         .available_flag    = MACHINE_AVAILABLE,
         .gpio_acpi_handler = NULL,
         .cpu               = {
-            .package     = CPU_PKG_8086 | CPU_PKG_286,
+            .package     = CPU_PKG_286,
             .block       = CPU_BLOCK_NONE,
             .min_bus     = 10000000,
             .max_bus     = 10000000,
@@ -6784,7 +6784,6 @@ const machine_t machines[] = {
             .min_multi   = 0,
             .max_multi   = 0,
             .fits        = CPU_FITS(
-                { "necv30", 10000000, 1.0 },
                 { "286", 10000000, 1.0 })
         },
         .bus_flags = MACHINE_PC98,

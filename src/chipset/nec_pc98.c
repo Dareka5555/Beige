@@ -336,6 +336,15 @@ ide_bios_rl(uint32_t addr, void *priv)
     return (uint32_t) ide_bios_rw(addr, priv) | ((uint32_t) ide_bios_rw(addr + 2u, priv) << 16);
 }
 
+/* A PCI chipset shows its shadow RAM below 1 MB or selects the ROM (ROMCS#),
+ * which a mapping marked as a ROM would have to ask for; these windows answer
+ * either way. */
+static uint32_t
+pc98_rom_window_flags(const nec_pc98_t *d)
+{
+    return MEM_MAPPING_EXTERNAL | (pc98_has(d->model, PC98_FEAT_PCI) ? MEM_MAPPING_ROM_WS : MEM_MAPPING_ROM);
+}
+
 static void
 pc98_install_ide_bios(nec_pc98_t *d)
 {
@@ -345,7 +354,7 @@ pc98_install_ide_bios(nec_pc98_t *d)
 
     mem_mapping_add(&d->ide_bios_map, PC98_IDE_BIOS_BASE, PC98_IDE_BIOS_SIZE,
                     ide_bios_rb, ide_bios_rw, ide_bios_rl, NULL, NULL, NULL,
-                    NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+                    NULL, pc98_rom_window_flags(d), d);
 
     if (d->model == PC98_MODEL_AN) {
         mem_mapping_disable(&d->ide_bios_map);
@@ -1471,13 +1480,9 @@ nec_pc98_init(const device_t *info)
 
     const uint32_t ipl_base = d->h98s ? 0x000f0000u : 0x000e8000u;
     const uint32_t ipl_size = d->h98s ? 0x00010000u : PC98_IPL_WINDOW_SIZE;
-    /* A PCI chipset shows its shadow RAM here or selects the ROM (ROMCS#). */
-    const uint32_t ipl_cs = pc98_has(d->model, PC98_FEAT_PCI) ? MEM_MAPPING_ROMCS : 0u;
     mem_mapping_add(&d->ipl_low_map, ipl_base, ipl_size,
                     ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
-                    NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM | ipl_cs, d);
-    if (ipl_cs)
-        mem_set_mem_state_both(ipl_base, ipl_size, MEM_READ_ROMCS | MEM_WRITE_ROMCS);
+                    NULL, pc98_rom_window_flags(d), d);
     mem_mapping_add(&d->ipl_high_map, 0x00fe8000, PC98_IPL_WINDOW_SIZE,
                     ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
@@ -1534,7 +1539,7 @@ nec_pc98_init(const device_t *info)
          * IDE BIOS work RAM, when its gate is open, takes priority. */
         mem_mapping_add(&d->pci_bios_map, PC98_FLASH_WINDOW_BASE, PC98_FLASH_WINDOW_SIZE,
                         pci_bios_rb, pci_bios_rw, pci_bios_rl, NULL, NULL, NULL,
-                        NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+                        NULL, pc98_rom_window_flags(d), d);
         mem_mapping_disable(&d->pci_bios_map);
         d->flash_window = PC98_FLASH_WINDOW_INIT;
         io_sethandler(0x063c, 1, flash_window_in, NULL, NULL, flash_window_out, NULL, NULL, d);
