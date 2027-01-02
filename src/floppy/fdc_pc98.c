@@ -166,7 +166,7 @@ pc98_fdc_density_for_drive(pc98_fdc_t *d, int is_2hd, unsigned drive)
     /* On the VX the external pair always uses the 1 MB interface settings.
      * A 3.5-inch NEC drive needs the 360 rpm DENSEL polarity independently
      * of the internal FDE and 04BEh three-mode selection. */
-    const int vx_external = d->model == PC98_MODEL_VX && drive >= 2u && drive < 4u;
+    const int vx_external = pc98_board(d->model) == PC98_MODEL_VX && drive >= 2u && drive < 4u;
     if (vx_external)
         is_2hd = 1;
 
@@ -174,7 +174,7 @@ pc98_fdc_density_for_drive(pc98_fdc_t *d, int is_2hd, unsigned drive)
         void *drive_state = d->fdc->fdd[drive];
         if (fdd_is_525(drive_state)) {
             /* Select the drive's logical HD input after its wiring inversion. */
-            if (d->model == PC98_MODEL_VX)
+            if (pc98_board(d->model) == PC98_MODEL_VX)
                 densel_polarity = !fdd_type_invert_densel(fdd_get_type(drive_state));
         } else if (vx_external) {
             densel_polarity = 0;
@@ -259,6 +259,11 @@ pc98_fdc_selected_bank(const pc98_fdc_t *d)
 {
     const unsigned dip = (d->dsw3 & 3u) << 2;
 
+    /* The F has two interfaces of their own and no BEh: its drives are either
+     * the built-in 640 KB ones or the external 1 MB unit's. */
+    if (d->model == PC98_MODEL_F)
+        return !!(d->fdc_mode & PC98_FDC_MODE_PE);
+
     if (dip & PC98_FDC_MODE_SW31)
         return !!(dip & PC98_FDC_MODE_SW32);
 
@@ -327,7 +332,7 @@ pc98_fdc_switch_value(pc98_fdc_t *d, int port_640)
         v |= PC98_FDC_SW_640;
         if (d->fdc) {
             const int drive = real_drive(d->fdc, d->fdc->drive);
-            if (drive < (d->model == PC98_MODEL_VX ? 4 : 2) && fdd_is_ready(d->fdc->fdd[drive]))
+            if (drive < (pc98_board(d->model) == PC98_MODEL_VX ? 4 : 2) && fdd_is_ready(d->fdc->fdd[drive]))
                 v |= PC98_FDC_SW_RDY;
         }
     }
@@ -424,7 +429,7 @@ pc98_fdc_motor_update(pc98_fdc_t *d)
 
     /* The VX external pair has no 640KB MTON control. Reconcile its motors
      * here too, after fdd_reset() has installed the drive timers. */
-    if (d->model == PC98_MODEL_VX)
+    if (pc98_board(d->model) == PC98_MODEL_VX)
         for (unsigned drive = 2; drive < 4u; drive++)
             fdd_set_motor_enable(d->fdc->fdd[drive], !!fdd_get_flags(d->fdc->fdd[drive]));
 }
@@ -484,7 +489,7 @@ pc98_fdc_apply_ctrl(pc98_fdc_t *d, uint8_t val,
     uint8_t dor = 0x08u; /* DMA and interrupt requests enabled */
     if (d->motor_on)
         dor |= 0x30u;
-    if (d->model == PC98_MODEL_VX)
+    if (pc98_board(d->model) == PC98_MODEL_VX)
         dor |= 0xc0u; /* The generic reset path also updates the external motor pins. */
 
     /* Cancel the physical command on its OLD IRQ/DMA route before dropping
@@ -1276,6 +1281,8 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
             pc98_fdc_ctrl_write(d, port, val);
             return;
         case 0xbe:
+            if (d->model == PC98_MODEL_F)
+                return;
             {
                 pc98_fdc_trace(d, "mode  ", port, val);
                 /* D3:D2 are the SW3-2/SW3-1 DIP inputs and are read-only; only FDE
@@ -1317,7 +1324,7 @@ pc98_fdd_ready_delay_us(const pc98_model_t model)
      * interrupt arrives 95-534 us after motor-on (MiSTer_PC9821 probe
      * XAUTO*-XE10-FDPORT.TXT, row MC4). Keep other models on the default delay
      * until they are regression-tested. */
-    if (model == PC98_MODEL_DA)
+    if (pc98_board(model) == PC98_MODEL_DA)
         return 500u;
 
     return 0u;
@@ -1342,7 +1349,7 @@ pc98_fdc_install_io(pc98_fdc_t *d)
 static void
 pc98_fdc_apply_startup_density(pc98_fdc_t *d)
 {
-    if (d->model == PC98_MODEL_VX) {
+    if (pc98_board(d->model) == PC98_MODEL_VX) {
         const int one_mb = d->startup_density == PC98_FLOPPY_DENSITY_HD ||
                            (d->startup_density != PC98_FLOPPY_DENSITY_DD && pc98_fdc_prefers_1mb(d->fdc));
         d->dsw3 = (uint8_t) ((d->dsw3 & ~2u) | (one_mb << 1));
@@ -1403,6 +1410,8 @@ pc98_fdc_reset(void *priv)
     pc98_fdc_forget_results(d);
     pc98_fdc_apply_startup_density(d);
     d->fdc_mode          = 0;
+    if ((d->model == PC98_MODEL_F) && pc98_fdc_prefers_1mb(d->fdc))
+        d->fdc_mode = PC98_FDC_MODE_FDE | PC98_FDC_MODE_PE;
     d->fdc_3mode_dev_sel = 2;
     d->fdc_3mode_144[0]  = 0;
     d->fdc_3mode_144[1]  = 0;
@@ -1448,7 +1457,7 @@ pc98_fdc_init(const device_t *info)
     if (!d)
         return NULL;
     d->model = (pc98_model_t) info->local;
-    if (d->model == PC98_MODEL_VX)
+    if (pc98_board(d->model) == PC98_MODEL_VX)
         d->startup_density = (uint8_t) machine_get_config_int("floppy_startup_density");
     pc98_fdc_init_timers(d);
 

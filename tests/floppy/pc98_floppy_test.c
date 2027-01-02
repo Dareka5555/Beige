@@ -366,11 +366,23 @@ pc98_26k_set_internal_bios(int enable)
 {
     da_sound_bios = enable;
 }
+void
+pc98_26k_set_internal_enabled(int enable)
+{
+    (void) enable;
+}
 int
 pc9801_video_memsw_commit(void *priv)
 {
     (void) priv;
     return 0;
+}
+void
+nec_pc98_set_board_sound(nec_pc98_t *d, uint8_t part, int on)
+{
+    (void) d;
+    (void) part;
+    (void) on;
 }
 void
 nec_pc98_update_sound_switch(nec_pc98_t *d)

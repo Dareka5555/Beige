@@ -45,6 +45,20 @@ pc98_pit_clock(pc98_model_t model)
     if (model == PC98_MODEL_DA)
         return pc98_da_board_mhz(machine_get_config_int("cpu_clock")) == 20 ? PC98_PIT_CLOCK_10M : PC98_PIT_CLOCK_8M;
 
+    /* 8 and 16 MHz boards are of the one family, 10, 12 and 20 MHz ones of the
+     * other, whatever processor is fitted. */
+    switch (model) {
+        case PC98_MODEL_F:
+        case PC98_MODEL_RS:
+        case PC98_MODEL_US:
+            return PC98_PIT_CLOCK_8M;
+        case PC98_MODEL_DX:
+        case PC98_MODEL_FS:
+            return PC98_PIT_CLOCK_10M;
+        default:
+            break;
+    }
+
     uint32_t rspeed = (cpu_s && (cpu_s->cpu_type <= CPU_286)) ? cpu_s->rspeed : 0u;
 
     switch (rspeed) {

@@ -22,6 +22,7 @@
 #include "cpu.h"
 #include <beige/device.h>
 #include <beige/chipset.h>
+#include <beige/fdd.h>
 #include <beige/io.h>
 #include <beige/m_pc98.h>
 #include <beige/machine.h>
@@ -65,6 +66,8 @@ struct nec_pc98_t {
     uint8_t       *ipl;
     uint8_t       *firmware_banks;
     rom_t          sound_bios;
+    uint8_t        board_sound_off; /* As, Ce: bit 1 the sound off, bit 0 its BIOS */
+    rom_t          fdd_bios; /* F: the drive interface's */
     const uint8_t *ide_bios;
     uint8_t        ipl_bank;
     uint8_t        flash_bank;
@@ -220,6 +223,9 @@ ram_bios_out(uint16_t port, uint8_t val, void *priv)
             mem_mapping_disable(&d->ide_bios_map);
     }
     d->ram_bios_ctrl = val;
+    /* Bit 7 connects the built-in sound's BIOS. */
+    if (d->model == PC98_MODEL_AS)
+        nec_pc98_set_board_sound(d, 1, !!(val & 0x80u));
     flushmmucache();
 }
 
@@ -541,18 +547,31 @@ pc98_flash_bank_out(uint16_t port, uint8_t val, void *priv)
         pc9801_video_set_ems(d->video_dev, !!(val & 0x02u));
 }
 
-/* SETUP's onboard sound choice on the Ap2 and An, kept in the CG backup RAM.
+static int
+board_sound_has_registers(const nec_pc98_t *d)
+{
+    return (d->model == PC98_MODEL_AS) || (d->model == PC98_MODEL_CE);
+}
+
+/* SETUP's onboard sound choice.  The Ap2 and An keep it in the CG backup RAM.
  * Call this whenever the firmware may have finished changing it. */
 void
 nec_pc98_update_sound_switch(nec_pc98_t *d)
 {
-    if (!d || !d->video || !pc98_has(d->model, PC98_FEAT_ONBOARD_86))
+    uint8_t sound;
+
+    if (!d || !pc98_has(d->model, PC98_FEAT_ONBOARD_86))
+        return;
+    if (board_sound_has_registers(d))
+        sound = (d->board_sound_off & 2u) ? 0u : (uint8_t) (3u & ~d->board_sound_off);
+    else if (d->video && d->video->backup_ram)
+        sound = (uint8_t) ~d->video->backup_ram[0x409u] & 3u;
+    else
         return;
 
     /* SETUP stores inverted sound bits at CG 5620h, line 4 (RAM 409h):
      * 0 = disabled, 2 = sound without BIOS, 3 = sound with BIOS.
      * The firmware treats the remaining encoding, 1, as 3. */
-    const uint8_t sound = (uint8_t) ~d->video->backup_ram[0x409u] & 3u;
     pc98_86_set_internal_enabled(sound != 0);
     if (d->sound_bios.rom) {
         if (sound & 1u)
@@ -560,6 +579,19 @@ nec_pc98_update_sound_switch(nec_pc98_t *d)
         else
             mem_mapping_disable(&d->sound_bios.mapping);
     }
+}
+
+/* The As's and the Ce's ITF puts the choice made in SETUP in two places: bit 3
+ * of settings register 10h turns the sound off (pc9821ce_cfg.c), and its BIOS
+ * is connected by 053Dh bit 7 on the As and, as on the DA, by software DIP
+ * 841Eh bit 1 on the Ce. */
+void
+nec_pc98_set_board_sound(nec_pc98_t *d, uint8_t part, int on)
+{
+    if (!d || !board_sound_has_registers(d))
+        return;
+    d->board_sound_off = (uint8_t) ((d->board_sound_off & ~part) | (on ? 0u : part));
+    nec_pc98_update_sound_switch(d);
 }
 
 static void
@@ -690,6 +722,15 @@ pc98_simm_layout(nec_pc98_t *d)
         d->simm->flag_lo    = 0x72u;
         d->simm->flag_a5    = 0x27u;
         d->simm->fixed      = pc98_simm_pow2_floor(d, total);
+        /* The BX2's ITF doesn't size the DRAM below the rows: it takes 4 MiB
+         * with 063Dh bit 4 set, as it reads with nothing there, else 2 MiB
+         * (F800:2AFE).  The rest, its layout and where it saves it, is the
+         * BX4's. */
+        if (d->model == PC98_MODEL_BX2) {
+            d->simm->fixed    = 0x00400000u;
+            /* It looks for a row's wrap at 2, 4 and 16 MiB, not at 8. */
+            d->simm->max_bank = 0x00400000u;
+        }
     }
     base          = d->simm->fixed;
     left          = total - d->simm->fixed;
@@ -817,7 +858,7 @@ pc98_simm_check_saved(nec_pc98_t *d)
     if (!ok) {
         pc98_log("[PC98] saved DRAM rows do not match %d KB, requesting sizing\n", mem_size);
         bram[pc98_simm_cg57_index(d->simm->flag_lo, d->simm->flag_a5)] = 0x00u;
-        if (d->model != PC98_MODEL_AN)
+        if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW))
             pc98_escd_empty(d); /* it lists the memory ranges too */
     }
 }
@@ -1083,7 +1124,7 @@ pc98_simm_init(nec_pc98_t *d)
     simm_base = (d->simm->fixed > 0x00100000u) ? d->simm->fixed : 0x00100000u;
     pc98_simm_set_flat(d);
     pc98_simm_check_saved(d);
-    if (d->model != PC98_MODEL_AN)
+    if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW))
         pc98_escd_check_saved(d);
     d->simm->decoding = -1;
     mem_mapping_add(&d->simm->map, simm_base, PC98_SIMM_TOP - simm_base,
@@ -1199,7 +1240,7 @@ pc98_da_ram_hole_write_l(uint32_t addr, uint32_t val, void *priv)
 void
 nec_pc98_set_da_ram_hole(nec_pc98_t *d, int open)
 {
-    if (!d || (d->model != PC98_MODEL_DA))
+    if (!d || (pc98_board(d->model) != PC98_MODEL_DA))
         return;
     if (open)
         mem_mapping_enable(&d->da_ram_hole);
@@ -1238,7 +1279,7 @@ nec_pc98_attach_video(nec_pc98_t *d, void *video)
     if (pc98_has(d->model, PC98_FEAT_EXT_IO))
         io_sethandler(0x043b, 1, pc98_hole_15m_in, NULL, NULL,
                       pc98_hole_15m_out, NULL, NULL, d);
-    if (d->model == PC98_MODEL_DA) {
+    if (pc98_board(d->model) == PC98_MODEL_DA) {
         mem_mapping_add(&d->da_ram_hole, 0x80000u, 0x20000u,
                         pc98_da_ram_hole_read_b, pc98_da_ram_hole_read_w, pc98_da_ram_hole_read_l,
                         pc98_da_ram_hole_write_b, pc98_da_ram_hole_write_w, pc98_da_ram_hole_write_l,
@@ -1289,6 +1330,8 @@ nec_pc98_reset(void *priv)
     if ((d->model == PC98_MODEL_AN) && (d->ram_bios_ctrl & PC98_RAM_BIOS_D8000))
         mem_mapping_disable(&d->ide_bios_map);
     d->ram_bios_ctrl = 0;
+    if (d->model == PC98_MODEL_AS)
+        nec_pc98_set_board_sound(d, 1, 0);
     if (d->shadow_ram) {
         /* Power-on: the ITF runs from ROM and fills the RAM copy itself. */
         d->window_bank = PC98_WINDOW_IDENTITY;
@@ -1303,6 +1346,7 @@ nec_pc98_close(void *priv)
     nec_pc98_t *d = (nec_pc98_t *) priv;
 
     rom_free(&d->sound_bios);
+    rom_free(&d->fdd_bios);
     free(d->ipl);
     free(d->firmware_banks);
     free(d->shadow_ram);
@@ -1441,6 +1485,20 @@ nec_pc98_init(const device_t *info)
             io_sethandler(0x053d, 1, ram_bios_in, NULL, NULL, ram_bios_out, NULL, NULL, d);
         }
     }
+    if (d->model == PC98_MODEL_AS) {
+        d->board_sound_off = 1;
+        io_sethandler(0x053d, 1, NULL, NULL, NULL, ram_bios_out, NULL, NULL, d);
+    }
+    if (d->model == PC98_MODEL_F) {
+        /* The drives are one pair here: high-density ones are the external
+         * 1 MB unit's, others the built-in 640 KB ones. */
+        const int one_mb = fdd_is_hd(&drives[0]) || fdd_is_hd(&drives[1]);
+        uint8_t   rom[PC98_F_FDD_BIOS_SIZE];
+
+        if (pc98_f_fdd_bios_load(one_mb, rom))
+            rom_init_data(&d->fdd_bios, rom, one_mb ? 0x000d7000u : 0x000d6000u, sizeof(rom),
+                          sizeof(rom) - 1, MEM_MAPPING_EXTERNAL);
+    }
     d->window_a_bank = 0x0au;
     io_sethandler(0x0463, 1, pc98_has(d->model, PC98_FEAT_BIOS_SHADOW) ? window_a_bank_in : NULL, NULL, NULL,
                   window_a_bank_out, NULL, NULL, d);
@@ -1475,6 +1533,22 @@ const device_t pc9801vx_chipset_device = {
     .internal_name = "pc9801vx_chipset",
     .flags         = 0,
     .local         = PC98_MODEL_VX,
+    .init          = nec_pc98_init,
+    .close         = nec_pc98_close,
+    .reset         = nec_pc98_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+/* Every machine without a device of its own here: the model is the parameter
+ * it is added with. */
+const device_t pc98_cbus_chipset_device = {
+    .name          = "NEC PC-98 memory controller",
+    .internal_name = "pc98_cbus_chipset",
+    .flags         = 0,
+    .local         = 0,
     .init          = nec_pc98_init,
     .close         = nec_pc98_close,
     .reset         = nec_pc98_reset,

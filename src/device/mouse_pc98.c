@@ -115,7 +115,7 @@ pc98_mouse_port_b_in(void *priv)
     /* The 1993 Technical Data Book, p. 241, lists SPDSW on PB1 for
      * the DA. A real DA read FFh at 20, 16 and V, consistent with
      * Undocumented 9801/9821 (io_mouse.txt). PB6 is RAMKL. */
-    return (uint8_t) (((d->dsw3 & 0x20u) << 1) | (d->model == PC98_MODEL_DA ? 0xbfu : 0));
+    return (uint8_t) (((d->dsw3 & 0x20u) << 1) | (pc98_board(d->model) == PC98_MODEL_DA ? 0xbfu : 0));
 }
 
 static uint8_t
@@ -132,7 +132,7 @@ pc98_mouse_port_c_in(void *priv)
      * Bit 3: MODSW (reads low on the DA even in normal mode)
      * Bits 4..7: 0
      */
-    uint8_t val = d->model == PC98_MODEL_DA ? 0 : 0x08u;
+    uint8_t val = pc98_board(d->model) == PC98_MODEL_DA ? 0 : 0x08u;
     if (d->dsw1 & PC98_SW1_5)
         val |= 0x01u;
     if (d->dsw1 & PC98_SW1_6)

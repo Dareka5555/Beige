@@ -118,6 +118,7 @@ typedef struct pc98_26k_t {
     rom_t      *bios;
     int         has_rom;
     int         bios_enabled;
+    int         disabled; /* the US can switch its sound off */
     int         has_joystick;
     uint16_t    base;
     int         irq;
@@ -149,7 +150,7 @@ pc98_26k_in(uint16_t port, void *priv)
     const uint32_t index = (uint32_t) ((port - dev->base) >> 1);
     uint8_t        val   = 0xFF;
     /* Only the even byte lane is decoded: 188h and 18Ah. */
-    if (port & 1u)
+    if ((port & 1u) || dev->disabled)
         return 0xffu;
 
     if ((index == 1) && (dev->opn_addr == 0x0e)) {
@@ -172,7 +173,7 @@ pc98_26k_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_26k_t    *dev   = (pc98_26k_t *) priv;
     const uint32_t index = (uint32_t) ((port - dev->base) >> 1);
-    if (port & 1u)
+    if ((port & 1u) || dev->disabled)
         return;
     if (index == 0)
         dev->opn_addr = val;
@@ -290,6 +291,18 @@ pc98_26k_set_internal_bios(int enable)
 {
     if (pc98_26k_internal)
         pc98_26k_set_bios_mapping(pc98_26k_internal, enable);
+}
+
+void
+pc98_26k_set_internal_enabled(int enable)
+{
+    pc98_26k_t *dev = pc98_26k_internal;
+
+    if (!dev || (dev->disabled == !enable))
+        return;
+    dev->disabled = !enable;
+    /* Silent, with its interrupt line down. */
+    pc98_26k_reset(dev);
 }
 
 static void *

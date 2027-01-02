@@ -210,6 +210,17 @@ extern const device_t pc9821an_video_device;
 extern const device_t pc9801bx4_video_device;
 extern const device_t pc9821xe10_video_device;
 extern const device_t pc9801da_video_device;
+extern const device_t pc9801f_video_device;
+extern const device_t pc9801vm_video_device;
+extern const device_t pc9801uv2_video_device;
+extern const device_t pc9801ux_video_device;
+extern const device_t pc9801rs_video_device;
+extern const device_t pc9801dx_video_device;
+extern const device_t pc9801fs_video_device;
+extern const device_t pc9801us_video_device;
+extern const device_t pc9801bx2_video_device;
+extern const device_t pc9821as_video_device;
+extern const device_t pc9821ce_video_device;
 /* The character generator as the PC-98 addresses it, for devices that print
    its characters, or NULL if its ROMs are not there. The caller frees it. */
 extern uint8_t       *pc9801_video_load_font_rom(void);

@@ -477,6 +477,212 @@ pc98_getitf98_banks_available(const char *dir)
     return 1;
 }
 
+/* Firmware of the machines that need nothing but their chips put together.
+ * Every file is exact in size, and sits in roms/machines/<internal name>/. */
+typedef enum pc98_set_type_t {
+    PC98_SET_SPLIT, /* ITF and 96 KiB BIOS */
+    PC98_SET_PAIR,  /* eight 32 KiB banks in an even and an odd 128 KiB chip */
+    PC98_SET_FLASH, /* eight 32 KiB banks at the start of a 512 KiB chip */
+    PC98_SET_BANKS, /* the same banks as eight files */
+    PC98_SET_QUAD,  /* no ITF: an F0000h/E8000h pair of 32 KiB, an F8000h pair of 16 KiB */
+    PC98_SET_SIX    /* no ITF: three pairs of 16 KiB, from E8000h up */
+} pc98_set_type_t;
+
+typedef struct pc98_set_t {
+    pc98_model_t    model;
+    pc98_set_type_t type;
+    const char     *dir;
+    const char     *files[6]; /* even byte lane first */
+} pc98_set_t;
+
+static const pc98_set_t pc98_sets[] = {
+    { PC98_MODEL_F, PC98_SET_SIX, "pc9801f",
+      { "urm01-02.bin", "urm02-02.bin", "urm03-02.bin", "urm04-02.bin", "urm05-02.bin", "urm06-02.bin" } },
+    { PC98_MODEL_VM, PC98_SET_QUAD, "pc9801vm",
+      { "cpu_board_3a_23c256e.bin", "cpu_board_2a_d23c256ec.bin",
+        "cpu_board_4a_d23128ec.bin", "cpu_board_1a_23128e.bin" } },
+    { PC98_MODEL_UV2, PC98_SET_QUAD, "pc9801uv2",
+      { "d23c256ec-164.bin", "d23c256ec-165.bin", "d23c128ec-195.bin", "d23c128ec-196.bin" } },
+    { PC98_MODEL_UX, PC98_SET_SPLIT, "pc9801ux", { "itf_ux.rom", "bios_ux.rom" } },
+    { PC98_MODEL_RS, PC98_SET_SPLIT, "pc9801rs", { "itf_rs.rom", "bios_rs.rom" } },
+    { PC98_MODEL_DX, PC98_SET_PAIR, "pc9801dx", { "hdk01_02.bin", "hdk02_02.bin" } },
+    { PC98_MODEL_FS, PC98_SET_PAIR, "pc9801fs", { "kqx01_00.bin", "kqx02_00.bin" } },
+    { PC98_MODEL_US, PC98_SET_FLASH, "pc9801us", { "lrh8a00.bin" } },
+    { PC98_MODEL_BX2, PC98_SET_BANKS, "pc9801bx2", { NULL } },
+    { PC98_MODEL_AS, PC98_SET_FLASH, "pc9821as", { "mvs0100-1.bin" } },
+    { PC98_MODEL_CE, PC98_SET_FLASH, "pc9821ce", { "nyf5200_d27c4000d-15.bin" } }
+};
+
+static const pc98_set_t *
+pc98_set_of(pc98_model_t model)
+{
+    for (unsigned i = 0; i < sizeof(pc98_sets) / sizeof(pc98_sets[0]); i++) {
+        if (pc98_sets[i].model == model)
+            return &pc98_sets[i];
+    }
+    return NULL;
+}
+
+const char *
+pc98_model_name(pc98_model_t model)
+{
+    const pc98_set_t *set = pc98_set_of(model);
+
+    return set ? set->dir : NULL;
+}
+
+static size_t
+pc98_set_file_size(const pc98_set_t *set, unsigned i)
+{
+    switch (set->type) {
+        case PC98_SET_SPLIT: return i ? PC98_IPL_WINDOW_SIZE : 0x8000u;
+        case PC98_SET_PAIR:  return 0x20000u;
+        case PC98_SET_FLASH: return 0x80000u;
+        case PC98_SET_QUAD:  return (i < 2) ? 0x8000u : 0x4000u;
+        default:             return 0x4000u;
+    }
+}
+
+static void
+pc98_set_path(const pc98_set_t *set, const char *file, char *path, size_t len)
+{
+    snprintf(path, len, "roms/machines/%s/%s", set->dir, file);
+}
+
+static int
+pc98_set_available(const pc98_set_t *set)
+{
+    char path[PC98_ROM_PATH_MAX];
+
+    if (set->type == PC98_SET_BANKS) {
+        pc98_set_path(set, "", path, sizeof(path));
+        path[strlen(path) - 1] = '\0';
+        return pc98_getitf98_banks_available(path);
+    }
+    for (unsigned i = 0; (i < 6) && set->files[i]; i++) {
+        pc98_set_path(set, set->files[i], path, sizeof(path));
+        if (!pc98_rom_has_size(path, pc98_set_file_size(set, i)))
+            return 0;
+    }
+    return 1;
+}
+
+/* Two chips, one on each byte lane, to 2 * size bytes. */
+static int
+pc98_set_load_pair(const pc98_set_t *set, unsigned first, uint8_t *dst)
+{
+    const size_t size = pc98_set_file_size(set, first);
+    uint8_t     *chip = malloc(size);
+    int          ok   = chip != NULL;
+
+    for (unsigned lane = 0; ok && (lane < 2); lane++) {
+        char path[PC98_ROM_PATH_MAX];
+        pc98_set_path(set, set->files[first + lane], path, sizeof(path));
+        ok = pc98_rom_read_exact(path, chip, size);
+        for (size_t i = 0; ok && (i < size); i++)
+            dst[2 * i + lane] = chip[i];
+    }
+    free(chip);
+    return ok;
+}
+
+/* Returns the IPL region; a set of eight banks also leaves those in *banks. */
+static uint8_t *
+pc98_set_load(const pc98_set_t *set, uint8_t **banks)
+{
+    char     path[PC98_ROM_PATH_MAX];
+    uint8_t *ipl = malloc(PC98_IPL_REGION_SIZE);
+    uint8_t *raw = malloc(0x80000u);
+    int      ok  = 0;
+
+    if (!ipl || !raw) {
+        free(ipl);
+        free(raw);
+        return NULL;
+    }
+    memset(ipl, 0xff, PC98_IPL_REGION_SIZE);
+    pc98_da_cbus_valid = 0;
+    pc98_set_path(set, set->files[0] ? set->files[0] : "", path, sizeof(path));
+    switch (set->type) {
+        case PC98_SET_SPLIT:
+            ok = pc98_rom_read_exact(path, ipl + 0x10000u, 0x8000u);
+            pc98_set_path(set, set->files[1], path, sizeof(path));
+            ok = ok && pc98_rom_read_exact(path, ipl + 0x18000u, PC98_IPL_WINDOW_SIZE);
+            break;
+        case PC98_SET_PAIR:
+            ok = pc98_set_load_pair(set, 0, raw);
+            break;
+        case PC98_SET_FLASH:
+            ok = pc98_rom_read_exact(path, raw, 0x80000u);
+            break;
+        case PC98_SET_BANKS: {
+            path[strlen(path) - 1] = '\0';
+            uint8_t *b = pc98_getitf98_banks_load(path);
+            ok         = b != NULL;
+            if (ok)
+                memcpy(raw, b, PC98_BX4_BANKS_SIZE);
+            free(b);
+            break;
+        }
+        case PC98_SET_QUAD:
+            /* The 64 KiB pair has F0000h-F7FFFh in its first half. */
+            ok = pc98_set_load_pair(set, 0, raw) && pc98_set_load_pair(set, 2, ipl + 0x10000u);
+            memcpy(ipl, raw + 0x8000u, 0x8000u);
+            memcpy(ipl + 0x8000u, raw, 0x8000u);
+            break;
+        case PC98_SET_SIX:
+            ok = pc98_set_load_pair(set, 0, ipl) && pc98_set_load_pair(set, 2, ipl + 0x8000u) &&
+                 pc98_set_load_pair(set, 4, ipl + 0x10000u);
+            break;
+    }
+    if (ok && ((set->type == PC98_SET_QUAD) || (set->type == PC98_SET_SIX))) {
+        /* One ROM, whatever bank is asked for. */
+        memcpy(ipl + PC98_IPL_WINDOW_SIZE, ipl, PC98_IPL_WINDOW_SIZE);
+    } else if (ok && (set->type != PC98_SET_SPLIT)) {
+        memcpy(ipl + 0x10000u, raw + 4u * PC98_BX4_BANK_SIZE, 4u * PC98_BX4_BANK_SIZE);
+        if (pc98_board(set->model) == PC98_MODEL_DA) {
+            memcpy(pc98_da_cbus, raw, PC98_DA_CBUS_SIZE);
+            pc98_da_cbus_valid = 1;
+        }
+        *banks = raw;
+        return ipl;
+    }
+    free(raw);
+    if (!ok) {
+        free(ipl);
+        return NULL;
+    }
+    return ipl;
+}
+
+/* The F's BIOS has no code for disks: each drive interface brings a 4 KiB ROM,
+ * the built-in 640 KB one at D6000h (two chips, one on each byte lane) and the
+ * 1 MB one for external drives at D7000h. */
+int
+pc98_f_fdd_bios_load(int one_mb, uint8_t *dst)
+{
+    static const char *const files[3] = { "urf01-01.bin", "urf02-01.bin", "2hdif.rom" };
+    const pc98_set_t        *set      = pc98_set_of(PC98_MODEL_F);
+    char                     path[PC98_ROM_PATH_MAX];
+    uint8_t                 *chip;
+    int                      ok;
+
+    if (one_mb) {
+        pc98_set_path(set, files[2], path, sizeof(path));
+        return pc98_rom_read_exact(path, dst, PC98_F_FDD_BIOS_SIZE);
+    }
+    chip = malloc(0x4000u);
+    ok   = chip != NULL;
+    for (unsigned lane = 0; ok && (lane < 2); lane++) {
+        pc98_set_path(set, files[lane], path, sizeof(path));
+        ok = pc98_rom_read_exact(path, chip, 0x4000u);
+        for (size_t i = 0; ok && (i < PC98_F_FDD_BIOS_SIZE / 2); i++)
+            dst[2 * i + lane] = chip[i];
+    }
+    free(chip);
+    return ok;
+}
+
 int
 pc98_bx4_banks_available(void)
 {
@@ -500,8 +706,10 @@ pc98_ipl_available_for_model(pc98_model_t model)
         case PC98_MODEL_BX4:
         case PC98_MODEL_XE10:
             return pc98_bx4_banks_available();
-        default:
-            return 0;
+        default: {
+            const pc98_set_t *set = pc98_set_of(model);
+            return set && pc98_set_available(set);
+        }
     }
 }
 
@@ -552,8 +760,10 @@ pc98_ipl_load_for_model(pc98_model_t model, uint8_t **firmware_banks)
         case PC98_MODEL_XE10:
             banks = pc98_bx4_banks_load();
             break;
-        default:
-            return NULL;
+        default: {
+            const pc98_set_t *set = pc98_set_of(model);
+            return set ? pc98_set_load(set, firmware_banks) : NULL;
+        }
     }
 
     uint8_t *ipl = malloc(PC98_IPL_REGION_SIZE);

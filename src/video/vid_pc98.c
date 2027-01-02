@@ -1507,6 +1507,12 @@ pc9821an_available(void)
 static const char *
 pc98_own_memsw_file(pc98_model_t model)
 {
+    static char name[32];
+
+    if (pc98_model_name(model)) {
+        snprintf(name, sizeof(name), "%s_memsw.nvr", pc98_model_name(model));
+        return name;
+    }
     return (model == PC98_MODEL_AN) ? PC9821AN_MEMSW_FILE : PC9821AP2_MEMSW_FILE;
 }
 
@@ -1521,6 +1527,14 @@ pc98_bx4_available(void)
 static const char *
 pc98_backup_ram_file(pc98_model_t model)
 {
+    static char name[32];
+
+    if (pc98_model_name(model)) {
+        if (!pc98_has(model, PC98_FEAT_SDIP_CG))
+            return NULL;
+        snprintf(name, sizeof(name), "%s_sram.nvr", pc98_model_name(model));
+        return name;
+    }
     switch (model) {
         case PC98_MODEL_AP2:  return PC9821AP2_BACKUP_RAM_FILE;
         case PC98_MODEL_AN:   return PC9821AN_BACKUP_RAM_FILE;
@@ -1586,7 +1600,7 @@ pc98_memsw_load(pc98_beige_t *d)
     /* MSW4 bit 3 (A3FEEh) defaults on for built-in FM sound. A saved
      * switch image takes precedence, even when the guest cleared it. */
     if (pc98_has(d->core.model, PC98_FEAT_ONBOARD_86) ||
-        ((d->core.model == PC98_MODEL_DA) && machine_get_config_int("onboard_sound")))
+        ((pc98_board(d->core.model) == PC98_MODEL_DA) && machine_get_config_int("onboard_sound")))
         d->core.memsw[7] |= 0x08u;
 
     d->memsw_dirty = 0;
@@ -1791,7 +1805,7 @@ pc98_init(const device_t *info)
          * neighbour 043Fh at 22h and reading it back at 20h (hcz8k[0B823]);
          * it reports EMS ERROR when the byte survives.  043Fh bit 1 swaps
          * the B0000h page frame between VRAM and EMS (io_mem). */
-        if ((d->core.model == PC98_MODEL_DA) || d->h98s)
+        if ((pc98_board(d->core.model) == PC98_MODEL_DA) || d->h98s)
             io_sethandler(0x043f, 1, NULL, NULL, NULL, pc98_ems_bank_out, NULL, NULL, d);
         if (d->core.has_pegc) {
             io_sethandler(0x00a7, 1, pc98_inb, NULL, NULL, pc98_outb, NULL, NULL, d);
@@ -2036,6 +2050,36 @@ const device_t pc9821xe10_video_device = {
     .force_redraw  = pc98_force_redraw,
     .config        = pc9801bx4_video_config
 };
+
+/* The machines that differ from one another only by their firmware, NVR files
+ * and the features of their model (pc98_rom.h).  Their machine's init function
+ * checks the firmware. */
+#define PC98_VIDEO_DEVICE(var, model, label, options) \
+    const device_t var##_video_device = {             \
+        .name          = label,                       \
+        .internal_name = #var "_video",               \
+        .flags         = DEVICE_ONBOARD,              \
+        .local         = model,                       \
+        .init          = pc98_init,                   \
+        .close         = pc98_close,                  \
+        .reset         = pc98_reset,                  \
+        .available     = NULL,                        \
+        .speed_changed = pc98_speed_changed,          \
+        .force_redraw  = pc98_force_redraw,           \
+        .config        = options                      \
+    }
+
+PC98_VIDEO_DEVICE(pc9801f, PC98_MODEL_F, "NEC PC-9801F dual GDC", pc98_video_config);
+PC98_VIDEO_DEVICE(pc9801vm, PC98_MODEL_VM, "NEC PC-9801VM dual GDC + GRCG", pc98_video_config);
+PC98_VIDEO_DEVICE(pc9801uv2, PC98_MODEL_UV2, "NEC PC-9801UV2 dual GDC + GRCG", pc98_video_config);
+PC98_VIDEO_DEVICE(pc9801ux, PC98_MODEL_UX, "NEC PC-9801UX dual GDC + GRCG/EGC", pc98_video_config);
+PC98_VIDEO_DEVICE(pc9801rs, PC98_MODEL_RS, "NEC PC-9801RS dual GDC + GRCG/EGC", pc98_video_config);
+PC98_VIDEO_DEVICE(pc9801dx, PC98_MODEL_DX, "NEC PC-9801DX dual GDC + GRCG/EGC", pc98_video_config);
+PC98_VIDEO_DEVICE(pc9801fs, PC98_MODEL_FS, "NEC PC-9801FS dual GDC + GRCG/EGC", pc98_video_config);
+PC98_VIDEO_DEVICE(pc9801us, PC98_MODEL_US, "NEC PC-9801US dual GDC + GRCG/EGC", pc98_video_config);
+PC98_VIDEO_DEVICE(pc9801bx2, PC98_MODEL_BX2, "NEC PC-9801BX2 dual GDC + GRCG/EGC", pc98_video_config);
+PC98_VIDEO_DEVICE(pc9821as, PC98_MODEL_AS, "NEC PC-9821As dual GDC + GRCG/EGC/PEGC", NULL);
+PC98_VIDEO_DEVICE(pc9821ce, PC98_MODEL_CE, "NEC PC-9821Ce dual GDC + GRCG/EGC/PEGC", NULL);
 
 /* The DA is VX-class video: dual GDC, GRCG and EGC, 640x400.  What differs
  * is the firmware: 256 KiB in two EPROMs and a software-DIP setup menu. */
