@@ -11771,7 +11771,7 @@ const machine_t machines[] = {
                 { "i486sx", 25000000, 1.0 })
         },
         .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_UART_PRI | MACHINE_IDE,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_UART_PRI | MACHINE_IDE_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 14336,
@@ -11795,7 +11795,7 @@ const machine_t machines[] = {
         .vid_device               = &pc9801bx2_video_device,
         .snd_device               = NULL,
         .net_device               = NULL,
-        .ide_device               = &ide_pc9821ap2_device,
+        .ide_device               = &ide_pc9801bx4_device,
         .aliases                  = { "PC-9801BX2", "PC98BX2", "" }
     },
     /* NEC PC-9821As (1993): 486DX at 33 MHz, 256 colours, onboard 86 sound and IDE. */
@@ -11923,7 +11923,7 @@ const machine_t machines[] = {
                 { "i486sx", 25000000, 1.0 })
         },
         .bus_flags = MACHINE_PC98,
-        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_UART_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_IDE,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_UART_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_IDE_DUAL,
         .ram       = {
             .min  = 4096,
             .max  = 14336,
@@ -11947,7 +11947,7 @@ const machine_t machines[] = {
         .vid_device               = &pc9821ce2_video_device,
         .snd_device               = &pc98_86_internal_device,
         .net_device               = NULL,
-        .ide_device               = &ide_pc9821ap2_device,
+        .ide_device               = &ide_pc9801bx4_device,
         .aliases                  = { "PC-9821Ce", "PC98CE", "" }
     },
     /* Socket 2 machines */
