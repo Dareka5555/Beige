@@ -57,7 +57,7 @@ trap 'rm -rf "$work"' EXIT
 
 # --- dependencies ---------------------------------------------------------
 requires=()
-declare -A seen=()
+declare -A seen=() atleast=()
 for lib in $(objdump -p "$bin" | awk '$1 == "NEEDED" { print $2 }'); do
     file=
     for dir in /boot/system/lib /boot/system/develop/lib; do
@@ -73,13 +73,19 @@ for lib in $(objdump -p "$bin" | awk '$1 == "NEEDED" { print $2 }'); do
     if [ -z "${seen[$name]:-}" ]; then
         seen[$name]=1
         requires+=("$name")
+        # A program built with a newer GCC does not start with an older
+        # libstdc++ ("CXXABI_1.3.15 not found"), so its version counts.
+        if [ "$name" = gcc_syslibs ]; then
+            libver=${owner#*-}
+            atleast[$name]=${libver%-*}
+        fi
     fi
 done
 # The Haiku it was built on is the oldest it is sure to run on: a build made on
 # a nightly can use symbols that the last beta doesn't have.
 haiku=$(catattr -d SYS:PACKAGE "$(readlink -f /boot/system/lib/libbe.so)" | sed 's/^haiku-//; s/-[0-9]*$//')
 [ -n "$haiku" ] || die "could not read Haiku's version"
-echo "==> $pkg $version-$pkgrev for Haiku $haiku or newer, requires: ${requires[*]:-(base system only)}"
+echo "==> $pkg $version-$pkgrev for Haiku $haiku or newer, requires: ${requires[*]:-(base system only)}${atleast[gcc_syslibs]:+ (gcc_syslibs ${atleast[gcc_syslibs]} or newer)}"
 
 # --- package contents -----------------------------------------------------
 root=$work/root
@@ -158,7 +164,7 @@ cp "$readme" "$root/documentation/packages/$pkg/"
     echo "}"
     echo "requires {"
     echo "    haiku >= $haiku"
-    for r in "${requires[@]}"; do echo "    $r"; done
+    for r in "${requires[@]}"; do echo "    $r${atleast[$r]:+ >= ${atleast[$r]}}"; done
     echo "}"
 } > "$work/.PackageInfo"
 
