@@ -1485,6 +1485,10 @@ nec_pc98_init(const device_t *info)
             io_sethandler(0x053d, 1, ram_bios_in, NULL, NULL, ram_bios_out, NULL, NULL, d);
         }
     }
+    if (d->model == PC98_MODEL_AS) {
+        d->board_sound_off = 1;
+        io_sethandler(0x053d, 1, NULL, NULL, NULL, ram_bios_out, NULL, NULL, d);
+    }
     if (d->model == PC98_MODEL_F) {
         /* The drives are one pair here: high-density ones are the external
          * 1 MB unit's, others the built-in 640 KB ones. */
