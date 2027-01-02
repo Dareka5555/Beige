@@ -777,6 +777,25 @@ test_cursor_nv10(void)
     nv4_pcrtc_write(m, NV10_PCRTC_CURSOR_CONFIG, (1u << 8) | (1u << 12) | (1u << 16));
     run_frames(2);
     CHECK(pixel(65, 60) == e, "hidden by CONFIG bit 0: %06x, expected %06x", pixel(65, 60), e);
+    /* Without CUR_BPP the image is A1R5G5B5, whatever the display's depth and ALT_MODE. */
+    for (int r = 0; r < 64; r++)
+        for (int x = 0; x < 64; x++) {
+            uint16_t v = (x < 48) ? 0xfc00 : 0x0000;
+
+            memcpy(&sv->vram[ca + (r * 64 + x) * 2], &v, 2);
+        }
+    nv4_pcrtc_write(m, NV10_PCRTC_CURSOR_CONFIG, (1u << 8) | (1u << 16) | 1u);
+    for (int bpp = 16; bpp <= 32; bpp += 16) {
+        mode_x(640, 480, bpp, 0, 0x3ff, 25.175);
+        start_at(0x400000);
+        nv4_pramdac_write(m, NV4_PRAMDAC_GENERAL_CONTROL, 0x00100001 | NV4_PRAMDAC_GC_ALT_MODE);
+        nv4_pramdac_write(m, NV4_PRAMDAC_CU_START_POS, (50u << 16) | 60u);
+        vgacore_invalidate(sv);
+        run_frames(2);
+        CHECK(pixel(100, 110) == 0xff0000, "16-bit image at %d bpp: %06x", bpp, pixel(100, 110));
+        e = expect_rgb(mode_start + 110 * mode_pitch + 110 * (bpp >> 3));
+        CHECK(pixel(110, 110) == e, "16-bit image at %d bpp, transparent: %06x over %06x", bpp, pixel(110, 110), e);
+    }
     m->pcrtc_nv10[(NV10_PCRTC_CURSOR_CONFIG - 0x600800) >> 2] = 0;
 }
 
