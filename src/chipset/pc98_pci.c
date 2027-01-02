@@ -17,6 +17,15 @@
  *
  *          1033:0009 is the PC-98 graphics. Only its identification is here;
  *          the display itself is vid_pc98.c's.
+ *
+ *          Ports 0A09h (index) and 0A0Ah (data) reach the board's
+ *          microcontroller, among other things: 10h is its status (bit 0: a
+ *          byte to read, bit 1: ready for one), 11h the byte read and 13h the
+ *          byte sent. A message is 80h, a command and two bytes. The BIOS
+ *          asks with commands 10h, 15h and 18h, and looks for the command in
+ *          the answer, with the value after it: bits 0 and 1 are faults, and
+ *          the PC-9821Ra20 stops with MICON ERROR when no answer comes. The
+ *          other registers are not known and read as an empty bus.
  */
 #include <stdarg.h>
 #include <stdint.h>
@@ -27,6 +36,7 @@
 #define HAVE_STDARG_H
 #include <beige/beige.h>
 #include <beige/device.h>
+#include <beige/io.h>
 #include <beige/pci.h>
 #include <beige/chipset.h>
 #include <beige/plat_unused.h>
@@ -37,7 +47,56 @@ typedef struct pc98_pci_t {
     uint8_t bridge_slot;
     uint8_t graphics_slot;
     uint8_t ra;
+    uint8_t micon_index;
+    uint8_t micon_sent; /* bytes of the message received so far */
+    uint8_t micon_command;
+    uint8_t micon_left; /* bytes of the answer still to be read */
+    uint8_t micon_answer[4];
 } pc98_pci_t;
+
+static uint8_t
+pc98_micon_read(uint16_t port, void *priv)
+{
+    pc98_pci_t *dev = (pc98_pci_t *) priv;
+
+    if (port == 0x0a09)
+        return dev->micon_index;
+    switch (dev->micon_index) {
+        case 0x10:
+            return dev->micon_left ? 0x03 : 0x02;
+        case 0x11:
+            return dev->micon_left ? dev->micon_answer[sizeof(dev->micon_answer) - dev->micon_left--] : 0xff;
+        default:
+            return 0xff;
+    }
+}
+
+static void
+pc98_micon_write(uint16_t port, uint8_t val, void *priv)
+{
+    pc98_pci_t *dev = (pc98_pci_t *) priv;
+
+    if (port == 0x0a09) {
+        dev->micon_index = val;
+        return;
+    }
+    if (dev->micon_index != 0x13)
+        return;
+    if (!dev->micon_sent && (val != 0x80))
+        return;
+    if (dev->micon_sent == 1)
+        dev->micon_command = val;
+    if (++dev->micon_sent < 4)
+        return;
+    dev->micon_sent = 0;
+    if ((dev->micon_command == 0x10) || (dev->micon_command == 0x15) || (dev->micon_command == 0x18)) {
+        dev->micon_answer[0] = 0x80;
+        dev->micon_answer[1] = dev->micon_command;
+        dev->micon_answer[2] = 0x00; /* no fault */
+        dev->micon_answer[3] = 0x00;
+        dev->micon_left      = sizeof(dev->micon_answer);
+    }
+}
 
 static uint8_t
 pc98_bridge_read(int func, int addr, UNUSED(int len), void *priv)
@@ -90,6 +149,8 @@ pc98_pci_reset(void *priv)
 {
     pc98_pci_t *dev = (pc98_pci_t *) priv;
 
+    dev->micon_index = dev->micon_sent = dev->micon_left = 0;
+
     memset(dev->bridge, 0x00, sizeof(dev->bridge));
     dev->bridge[0x00] = 0x33;
     dev->bridge[0x01] = 0x10;
@@ -125,6 +186,7 @@ pc98_pci_init(const device_t *info)
     dev->ra = (uint8_t) info->local;
     pci_add_card(PCI_ADD_SOUTHBRIDGE, pc98_bridge_read, pc98_bridge_write, dev, &dev->bridge_slot);
     pci_add_card(PCI_ADD_BRIDGE, pc98_graphics_read, pc98_graphics_write, dev, &dev->graphics_slot);
+    io_sethandler(0x0a09, 2, pc98_micon_read, NULL, NULL, pc98_micon_write, NULL, NULL, dev);
     pc98_pci_reset(dev);
     return dev;
 }
@@ -132,6 +194,7 @@ pc98_pci_init(const device_t *info)
 static void
 pc98_pci_close(void *priv)
 {
+    io_removehandler(0x0a09, 2, pc98_micon_read, NULL, NULL, pc98_micon_write, NULL, NULL, priv);
     free(priv);
 }
 

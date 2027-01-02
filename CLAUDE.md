@@ -4997,13 +4997,21 @@ v1aud-dos`, F8 ->
   (7); slots at 11 and 12. Its ROM windows are `MEM_MAPPING_ROM_WS` without ROMCS, or they vanish at the first PAM write. The on-board Trident 9680 (device 8) has no BIOS
   and shows only with 0FACh bit 1 set; its A0000h window stays off, as that is the PC-98's text memory.
   The BX2, Ce2, BX4, Xe10 and Xa16 have two IDE banks (0432h): given one, their BIOSes find each disk twice.
-- PC-98: PC-9821Ra266 and Ra333 (2027-01-02, branch `pc98-ra`; same report): the Xa16's PCI (`pc98_pci.c`) on the 440FX, Slot 1, with three PCI slots
-  (11-13). Device IDs 1033:002C rev 1 and 1033:0009 rev 3 are from a real Ra333. What their BIOSes needed:
+- PC-98: PC-9821Ra266 and Ra333 (2027-01-02, branch `pc98-ra`; same report): the Xa16's PCI (`pc98_pci.c`) on the 440FX, Slot 1, with two PCI slots
+  (12, 13) and an on-board i82557 at device 11 (corrected with the Ra20). Device IDs 1033:002C rev 1 and 1033:0009 rev 3 are from a real Ra333. What their BIOSes needed:
   - **The P6's L2 cache commands** (`src/cpu/p6_l2.c`, MSRs 116h-11Bh): the BIOS writes lines, reads them back and finds the size from where they
     wrap, else `CACHE ERROR`. All P6 processors have them, so PC BIOSes use them too (the Gigabyte 6GXU got through POST only with them). Only the last 8
     lines written are kept, and the others read 0. The Covington now sets bit 23 of 11Eh (no L2), and the Mendocino gives an L2 latency in 17h.
   - **Port 00A5h reads back** on the PCI models, like 00A1h, and a new CG backup RAM has an empty fault record (cell 5613h), or the first start reports a fault.
   - **32-bit data port**: `ide_pc9821ra_device`. Both halves of a dword at 0640h are data; on the other models io.c still splits it into 0640h and 0642h.
+- PC-98: PC-9821Ra20 (2027-01-02, branch `pc98-ra20`; same report): Pentium Pro 200 MHz, 440FX, otherwise the Xa16's board and BIOS family (bridge IDs taken
+  from the Xa16, not seen on a real one). What it needed:
+  - **The board's microcontroller** ("MICON", `pc98_pci.c`): index 0A09h, data 0A0Ah; 10h status, 11h read, 13h write. Commands 10h, 15h and 18h get an
+    answer, or the Ra20 stops with `MICON ERROR`. With it a PCI model's first start on empty settings also shows `PASSWORD DESTROYED` for some 5 s: normal.
+  - **The 15-16 MB hole is the 440FX's (68h) on PCI models**: 043Bh only reads back there.
+  - **Only F8000-FFFFF is banked**: the Ra20 copies E8000-F7FFF to RAM with the ITF still selected, so a reversed chip's ITF side holds the BIOS below.
+  - **The Trident stays off A0000h from power-on** (`tgui_init`), not only once its PCI command is written: the Ra266 and Ra333 keep the HELP key in the
+    character RAM before that, so their setup menu never opened.
 
 ## Layout and the staged rig
 The workspace is the folder this repository is checked out in (as `Github\`). Paths in this file such as `Reports\...`,

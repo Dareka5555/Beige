@@ -525,7 +525,8 @@ static const pc98_set_t pc98_sets[] = {
     { PC98_MODEL_CE2, PC98_SET_THREE, "pc9821ce2", { "itf_ce2.rom", "bios_ce2.rom", "d8000.rom" } },
     { PC98_MODEL_XA16, PC98_SET_REVERSED, "pc9821xa16", { "g8yewa_a1_wsg8b01.bin" } },
     { PC98_MODEL_RA266, PC98_SET_REVERSED, "pc9821ra266", { "g8ykkw.bin" } },
-    { PC98_MODEL_RA333, PC98_SET_REVERSED, "pc9821ra333", { "g8ykkw.bin" } }
+    { PC98_MODEL_RA333, PC98_SET_REVERSED, "pc9821ra333", { "g8ykkw.bin" } },
+    { PC98_MODEL_RA20, PC98_SET_REVERSED, "pc9821ra20", { "g8wtp_a13_wtp8b01.bin" } }
 };
 
 static const pc98_set_t *
@@ -689,6 +690,10 @@ pc98_set_load(const pc98_set_t *set, uint8_t **banks)
         memcpy(ipl + PC98_IPL_WINDOW_SIZE, ipl, PC98_IPL_WINDOW_SIZE);
     } else if (ok && (set->type != PC98_SET_SPLIT) && (set->type != PC98_SET_EPSON)) {
         memcpy(ipl + 0x10000u, raw + 4u * PC98_BX4_BANK_SIZE, 4u * PC98_BX4_BANK_SIZE);
+        /* Only the last 32 KiB are banked: the PC-9821Ra20 copies the rest to
+         * its RAM while the ITF is still selected. */
+        if (set->type == PC98_SET_REVERSED)
+            memcpy(ipl, raw + 5u * PC98_BX4_BANK_SIZE, 2u * PC98_BX4_BANK_SIZE);
         if (pc98_board(set->model) == PC98_MODEL_DA) {
             memcpy(pc98_da_cbus, raw, PC98_DA_CBUS_SIZE);
             pc98_da_cbus_valid = 1;

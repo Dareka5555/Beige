@@ -533,7 +533,7 @@ test_epson_and_pci_ports(void)
     pc98_video_out8(&d->core, 0xa1, 0x5a);
     pc98_video_out8(&d->core, 0xa5, 0x24);
     CHECK(pc98_video_in8(&d->core, 0xa1) == 0xff && pc98_video_in8(&d->core, 0xa5) == 0xff);
-    for (pc98_model_t m = PC98_MODEL_XA16; m <= PC98_MODEL_RA333; m++) {
+    for (pc98_model_t m = PC98_MODEL_XA16; m <= PC98_MODEL_RA20; m++) {
         d->core.model = m;
         pc98_video_out8(&d->core, 0xa5, 0x24);
         CHECK(pc98_video_in8(&d->core, 0xa1) == 0x5a && pc98_video_in8(&d->core, 0xa5) == 0x24);
@@ -1774,6 +1774,16 @@ test_board_memory_ports(void)
     CHECK(io_in(0x043b) == 0x04 && hole_15m_access == (MEM_READ_INTERNAL | MEM_WRITE_INTERNAL));
     nec_pc98_set_da_ram_hole(chipset, 1); /* DA only */
     CHECK(!mapping_at(0x80000));
+    /* With PCI the port is there, but the memory is the host bridge's. */
+    for (pc98_model_t m = PC98_MODEL_XA16; m <= PC98_MODEL_RA20; m++) {
+        chipset->model  = m;
+        hole_15m_access = -1;
+        io_out(0x043b, 0x04);
+        CHECK(io_in(0x043b) == 0x04 && hole_15m_access == -1);
+        nec_pc98_reset_board(chipset);
+        CHECK(io_in(0x043b) == 0x00 && hole_15m_access == -1);
+    }
+    chipset->model = PC98_MODEL_AP2;
     close_video(&pc9821ap2_video_device, d);
     mem_size = saved_mem_size;
 }

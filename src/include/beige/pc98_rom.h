@@ -58,7 +58,8 @@ typedef enum pc98_model_t {
     PC98_MODEL_CE2   = 21, /* PC-9821Ce2: 486SX, 256 colours */
     PC98_MODEL_XA16  = 22, /* PC-9821Xa16: Pentium, PCI */
     PC98_MODEL_RA266 = 23, /* PC-9821Ra266: Pentium II, PCI */
-    PC98_MODEL_RA333 = 24  /* PC-9821Ra333: Celeron, PCI */
+    PC98_MODEL_RA333 = 24, /* PC-9821Ra333: Celeron, PCI */
+    PC98_MODEL_RA20  = 25  /* PC-9821Ra20: Pentium Pro, PCI */
 } pc98_model_t;
 
 /* The board a model's is built like, for what the boards of one line share:
@@ -145,6 +146,7 @@ pc98_features(pc98_model_t model)
         case PC98_MODEL_XA16:
         case PC98_MODEL_RA266:
         case PC98_MODEL_RA333:
+        case PC98_MODEL_RA20:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_MBCFG | PC98_FEAT_BIOS_SHADOW |
                    PC98_FEAT_KBD_119 | PC98_FEAT_BX4_XE10_BOARD | PC98_FEAT_IEEE1284 | PC98_FEAT_ECP |
                    PC98_FEAT_RS_FIFO | PC98_FEAT_9821_CG | PC98_FEAT_72020 | PC98_FEAT_SDIP24 |

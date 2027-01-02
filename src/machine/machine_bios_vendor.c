@@ -226,6 +226,7 @@ static const machine_bios_vendor_t machine_bios_vendors[] = {
     { "pc9821xa16",          { "NEC" } },
     { "pc9821ra266",         { "NEC" } },
     { "pc9821ra333",         { "NEC" } },
+    { "pc9821ra20",          { "NEC" } },
     { "ibmps2_m70_type1",    { "IBM" } },
     { "ibmps2_m70_type2",    { "IBM" } },
     { "ibmps2_m80_type1",    { "IBM" } },

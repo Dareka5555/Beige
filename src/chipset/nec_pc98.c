@@ -1167,13 +1167,18 @@ pc98_simm_init(nec_pc98_t *d)
 
 /* PC-9821 15-16 MB memory hole control, port 043Bh.
  * Bit 2 (0x04) = 1 maps RAM at 00F00000h-00FFFFFFh; 0 opens the hole to
- * external devices (PEGC linear VRAM and high IPL). */
+ * external devices (PEGC linear VRAM and high IPL).
+ * On the models with PCI the memory is the host bridge's, which has a hole
+ * of its own: the PC-9821Ra20's BIOS sets only that one, and the
+ * PC-9821Ra266's both. */
 static void
 pc98_apply_15m_hole(const nec_pc98_t *d)
 {
     const uint32_t ram_top = ((uint32_t) mem_size << 10) +
                              (ram_remapped_mapping.enable ? ram_remapped_mapping.size : 0u);
 
+    if (pc98_has(d->model, PC98_FEAT_PCI))
+        return;
     if (d->hole_15m_ctrl & 0x04u) {
         if (ram_top > 0x00f00000u) {
             const uint32_t ram_end = (ram_top < 0x01000000u) ? ram_top : 0x01000000u;

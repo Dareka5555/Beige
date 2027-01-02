@@ -214,7 +214,8 @@ static fixture_t files[] = {
     { "roms/machines/pc9821ce2/d8000.rom", 0x8000, 79, 0 },
     { "roms/machines/pc9821xa16/g8yewa_a1_wsg8b01.bin", 0x40000, 80, 0 },
     { "roms/machines/pc9821ra266/g8ykkw.bin", 0x40000, 81, 0 },
-    { "roms/machines/pc9821ra333/g8ykkw.bin", 0x40000, 82, 0 }
+    { "roms/machines/pc9821ra333/g8ykkw.bin", 0x40000, 82, 0 },
+    { "roms/machines/pc9821ra20/g8wtp_a13_wtp8b01.bin", 0x40000, 83, 0 }
 };
 static uint8_t
 pattern(unsigned seed, unsigned pos)
@@ -728,7 +729,7 @@ test_cbus_firmware(void)
         { PC98_MODEL_286VS, "pc286vs" }, { PC98_MODEL_386M, "pc386m" },
         { PC98_MODEL_9801, "pc9801_1982" }, { PC98_MODEL_CE2, "pc9821ce2" },
         { PC98_MODEL_XA16, "pc9821xa16" }, { PC98_MODEL_RA266, "pc9821ra266" },
-        { PC98_MODEL_RA333, "pc9821ra333" }
+        { PC98_MODEL_RA333, "pc9821ra333" }, { PC98_MODEL_RA20, "pc9821ra20" }
     };
     const unsigned count = sizeof(files) / sizeof(files[0]);
 
@@ -793,9 +794,11 @@ test_cbus_firmware(void)
                 break;
             case PC98_MODEL_XA16:
             case PC98_MODEL_RA266:
-            case PC98_MODEL_RA333: /* each half has its four banks backwards */
+            case PC98_MODEL_RA333:
+            case PC98_MODEL_RA20: /* each half has its four banks backwards */
                 CHECK(banks && banks[0] == pattern(s, 0x18000) && banks[0x18000] == pattern(s, 0));
                 CHECK(ipl[0x10000] == pattern(s, 0x38000) && ipl[0x2ffff] == pattern(s, 0x27fff));
+                CHECK(ipl[0] == pattern(s, 0x30000) && !memcmp(ipl, ipl + PC98_IPL_WINDOW_SIZE, 0x10000));
                 break;
             case PC98_MODEL_CE2: /* banks 4, 5-7 and 3; nothing is known of 0-2 */
                 CHECK(ipl[0x10000] == pattern(s, 0) && ipl[0x18000] == pattern(s + 1, 0));

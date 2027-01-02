@@ -1473,6 +1473,26 @@ test_old_widths(void)
     gdc(0x0f, 0);
 }
 
+/* Beside a PC-98's own display, whose memory is at A0000h: the chip must leave
+ * that range alone from power-on, and not only once its PCI command is written. */
+static void
+test_pc98(int legacy)
+{
+    static device_t dev;
+
+    memset(&dev, 0, sizeof(dev));
+    config_memory   = 2;
+    vga_legacy_core = legacy;
+    dev.local       = TGUI_9680 | ONBOARD | PC98;
+    dev.flags       = DEVICE_PCI;
+    tg              = tgui_init(&dev);
+    sv              = &tg->svga;
+    CHECK(!find(0xa0000) && !find(0xa4005), "PC-98: the chip answers at A0000h after power-on");
+    tgui_pci_write(0, 0x04, 1, 3, tg);
+    CHECK(!find(0xa0000) && !find(0xa4005), "PC-98: the chip answers at A0000h once set up");
+    tgui_close(tg);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1533,6 +1553,7 @@ main(int argc, char **argv)
         if (failures != before)
             printf("card %s: %d failed\n", cards[i].name, failures - before);
     }
+    test_pc98(legacy);
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

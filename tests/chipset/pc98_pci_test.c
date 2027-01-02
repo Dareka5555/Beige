@@ -15,6 +15,7 @@
 #define HAVE_STDARG_H
 #include <beige/beige.h>
 #include <beige/device.h>
+#include <beige/io.h>
 #include <beige/pci.h>
 #include <beige/chipset.h>
 
@@ -51,6 +52,48 @@ void
 pci_set_irq_routing(int pci_int, int irq)
 {
     routing[pci_int - PCI_INTA] = irq;
+}
+
+static uint8_t (*port_in)(uint16_t port, void *priv);
+static void (*port_out)(uint16_t port, uint8_t val, void *priv);
+
+void
+io_sethandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t port, void *priv),
+              uint16_t (*inw)(uint16_t port, void *priv), uint32_t (*inl)(uint16_t port, void *priv),
+              void (*outb)(uint16_t port, uint8_t val, void *priv), void (*outw)(uint16_t port, uint16_t val, void *priv),
+              void (*outl)(uint16_t port, uint32_t val, void *priv), void *priv)
+{
+    CHECK(base == 0x0a09 && size == 2 && !inw && !inl && !outw && !outl && priv);
+    port_in  = inb;
+    port_out = outb;
+}
+
+void
+io_removehandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t port, void *priv),
+                 uint16_t (*inw)(uint16_t port, void *priv), uint32_t (*inl)(uint16_t port, void *priv),
+                 void (*outb)(uint16_t port, uint8_t val, void *priv), void (*outw)(uint16_t port, uint16_t val, void *priv),
+                 void (*outl)(uint16_t port, uint32_t val, void *priv), void *priv)
+{
+    CHECK(base == 0x0a09 && size == 2 && !inw && !inl && !outw && !outl && priv && inb == port_in && outb == port_out);
+}
+
+static uint8_t
+micon_in(void *dev, uint8_t index)
+{
+    port_out(0x0a09, index, dev);
+    return port_in(0x0a0a, dev);
+}
+
+static void
+micon_send(void *dev, uint8_t command)
+{
+    const uint8_t message[4] = { 0x80, command, 0x55, 0x00 };
+
+    for (int i = 0; i < 4; i++) {
+        CHECK(micon_in(dev, 0x10) & 0x02);
+        port_out(0x0a09, 0x13, dev);
+        port_out(0x0a0a, message[i], dev);
+    }
 }
 
 static uint32_t
@@ -101,6 +144,28 @@ main(void)
     set(0, 0x60, 0x05);
     pc98_pci_device.reset(dev);
     CHECK(routing[0] == PCI_IRQ_DISABLED && routing[1] == PCI_IRQ_DISABLED && conf(0, 0, 0x50) == 0);
+
+    /* The microcontroller answers the three questions, and nothing else. */
+    CHECK(micon_in(dev, 0x10) == 0x02 && micon_in(dev, 0x11) == 0xff && micon_in(dev, 0x20) == 0xff);
+    micon_send(dev, 0x07);
+    CHECK(micon_in(dev, 0x10) == 0x02);
+    for (unsigned i = 0; i < 3; i++) {
+        static const uint8_t questions[3] = { 0x10, 0x15, 0x18 };
+
+        micon_send(dev, questions[i]);
+        CHECK(micon_in(dev, 0x10) == 0x03 && micon_in(dev, 0x11) == 0x80);
+        CHECK(micon_in(dev, 0x11) == questions[i] && micon_in(dev, 0x11) == 0x00);
+    }
+    /* What is left of an answer does not get into the next one. */
+    micon_send(dev, 0x15);
+    CHECK(micon_in(dev, 0x11) == 0x80 && micon_in(dev, 0x11) == 0x15);
+    pc98_pci_device.reset(dev);
+    CHECK(micon_in(dev, 0x10) == 0x02);
+    /* A message starts with 80h. */
+    port_out(0x0a09, 0x13, dev);
+    port_out(0x0a0a, 0x15, dev);
+    micon_send(dev, 0x15);
+    CHECK(micon_in(dev, 0x10) == 0x03);
 
     pc98_pci_device.close(dev);
 
