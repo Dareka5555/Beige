@@ -2050,8 +2050,8 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
   2026-11-11. Only `weekly.yml` runs by itself (owner, 2026-12-31): every Saturday it builds what is on GitHub's `master`,
   unless nothing is new, as a pre-release on tag `weekly-YYYY-MM-DD` with a development title bar (`SLUG=Weekly-*` leaves
   `NEXT_RELEASE` unset). Both call `packages.yml` for the builds; `tools/clau-weekly.sh` writes the notes, publishes and
-  keeps the newest 8. `tools/clau-weekly-haiku.sh` (a scheduled task on the main PC, every 5 minutes) has the server build the
-  same commit for Haiku as soon as a weekly run starts, and adds the packages once the run is done; they are versioned `<last release>.<date>`: `~git<date>` would sort before the release. A weekly must stay a pre-release: "Latest" and the update check (`qt_updatecheck.cpp`) skip those.
+  keeps the newest 8. Its `haiku` job builds the Haiku packages on the owner's server, the one self-hosted
+  runner, whose `tools/clau-runner-guard.ps1` refuses any other job (never loosen it: the repository is public); they are versioned `<last release>.<date>`: `~git<date>` would sort before the release. A weekly must stay a pre-release: "Latest" and the update check (`qt_updatecheck.cpp`) skip those.
 - Title bar: a release build reads "Beige v0.3"; a development build "Beige pos-v0.3
   rev.dc49b10c8" -- the last version released before its commit (the newest `v<version>` tag the
   commit contains, or the project VERSION while no release is tagged) and the commit, `-dirty`
@@ -4984,6 +4984,14 @@ v1aud-dos`, F8 ->
   the same registers reset the processor, which its setup menu and CPU mode need. It empties its cache with 40h at 043Fh (the As: A0h).
   Setup's sound choice: off is 881Eh bit 5 on the US and register 10h bit 3 on the As and Ce; the BIOS alone is 841Eh bit 1 (DX, FS, US, Ce) or 053Dh
   bit 7 (As). Not emulated: the As's high-resolution mode, and its CPU speed switch (setup only shows it; always Middle).
+- PC-98: the first PC-9801, two Epsons and the first PCI one (2027-01-02, branch `pc98-epson-pci`; report `Reports\Boards and chipsets\PC-98 older, Epson and
+  PCI models - assessment 2027-01-02.md`): PC-9801 (1982), PC-286VS, PC-386M, PC-9821Ce2, PC-9821Xa16. The Epsons' shadow RAM (0C07h), A20 and bank port are
+  `src/device/pc98_epson.c`: their 43Dh works the other way round from NEC's (00h the BIOS, 02h setup). The PC-386M's BIOS waits for READY in port 94h too.
+  Its 256-colour mode (0C06h) has its palette only: the picture stays in 16 colours. The PC-286VS has no V30: its memory test needs a 286.
+  The Xa16 (`PC98_FEAT_PCI`) has the Intel 430HX's registers, so that device, and `src/device/pc98_pci.c` for NEC's C-bus bridge (device 6) and graphics device
+  (7); slots at 11 and 12. Its ROM windows are `MEM_MAPPING_ROM_WS` without ROMCS, or they vanish at the first PAM write. The on-board Trident 9680 (device 8) has no BIOS
+  and shows only with 0FACh bit 1 set; its A0000h window stays off, as that is the PC-98's text memory.
+  The BX2, Ce2, BX4, Xe10 and Xa16 have two IDE banks (0432h): given one, their BIOSes find each disk twice.
 
 ## Layout and the staged rig
 The workspace is the folder this repository is checked out in (as `Github\`). Paths in this file such as `Reports\...`,

@@ -28,6 +28,7 @@
 #include <beige/machine.h>
 #include <beige/mem.h>
 #include <beige/nec_pc98.h>
+#include <beige/pc98_epson.h>
 #include <beige/pc98_log.h>
 #include <beige/pc98_rom.h>
 #include <beige/rom.h>
@@ -96,6 +97,7 @@ struct nec_pc98_t {
 
     /* PC-H98S.  Experiment: RAM behind the F0000h-FFFFFh window while 43Dh
      * selects 12h. */
+    void            *epson; /* the Epsons' BIOS window, see pc98_epson.c */
     uint8_t          h98s;
     uint8_t          h98s_shadow[0x10000];
     mem_mapping_t    h98s_shadow_map;
@@ -334,6 +336,15 @@ ide_bios_rl(uint32_t addr, void *priv)
     return (uint32_t) ide_bios_rw(addr, priv) | ((uint32_t) ide_bios_rw(addr + 2u, priv) << 16);
 }
 
+/* A PCI chipset shows its shadow RAM below 1 MB or selects the ROM (ROMCS#),
+ * which a mapping marked as a ROM would have to ask for; these windows answer
+ * either way. */
+static uint32_t
+pc98_rom_window_flags(const nec_pc98_t *d)
+{
+    return MEM_MAPPING_EXTERNAL | (pc98_has(d->model, PC98_FEAT_PCI) ? MEM_MAPPING_ROM_WS : MEM_MAPPING_ROM);
+}
+
 static void
 pc98_install_ide_bios(nec_pc98_t *d)
 {
@@ -343,7 +354,7 @@ pc98_install_ide_bios(nec_pc98_t *d)
 
     mem_mapping_add(&d->ide_bios_map, PC98_IDE_BIOS_BASE, PC98_IDE_BIOS_SIZE,
                     ide_bios_rb, ide_bios_rw, ide_bios_rl, NULL, NULL, NULL,
-                    NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+                    NULL, pc98_rom_window_flags(d), d);
 
     if (d->model == PC98_MODEL_AN) {
         mem_mapping_disable(&d->ide_bios_map);
@@ -609,7 +620,7 @@ pc98_configure_ram_map(pc98_model_t model)
      * window_bank_out()) and reports installed memory less 1 MiB as extended; its
      * ITF sizes the DRAM by address wrap-around (see pc98_simm_*), which a
      * 384 KiB block remapped above the DRAM would break. */
-    if (pc98_has(model, PC98_FEAT_SIMM))
+    if (pc98_has(model, PC98_FEAT_SIMM | PC98_FEAT_PCI))
         return;
 
     /* Beige already models the conventional A0000h-FFFFFh hole.  PC-98
@@ -726,7 +737,13 @@ pc98_simm_layout(nec_pc98_t *d)
          * with 063Dh bit 4 set, as it reads with nothing there, else 2 MiB
          * (F800:2AFE).  The rest, its layout and where it saves it, is the
          * BX4's. */
-        if (d->model == PC98_MODEL_BX2) {
+        if (d->model == PC98_MODEL_CE2) {
+            /* So does the Ce2's, which asks ports AC6Ch/AC6Eh: 4 MiB with
+             * nothing there (F800:2A71), and has its own request to size the
+             * rows again (F800:29BE). */
+            d->simm->fixed   = 0x00400000u;
+            d->simm->flag_lo = 0x71u;
+        } else if (d->model == PC98_MODEL_BX2) {
             d->simm->fixed    = 0x00400000u;
             /* It looks for a row's wrap at 2, 4 and 16 MiB, not at 8. */
             d->simm->max_bank = 0x00400000u;
@@ -860,7 +877,7 @@ pc98_simm_check_saved(nec_pc98_t *d)
     if (!ok) {
         pc98_log("[PC98] saved DRAM rows do not match %d KB, requesting sizing\n", mem_size);
         bram[pc98_simm_cg57_index(d->simm->flag_lo, d->simm->flag_a5)] = 0x00u;
-        if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW))
+        if (pc98_has(d->model, PC98_FEAT_MBCFG))
             pc98_escd_empty(d); /* it lists the memory ranges too */
     }
 }
@@ -1131,7 +1148,7 @@ pc98_simm_init(nec_pc98_t *d)
     simm_base = (d->simm->fixed > 0x00100000u) ? d->simm->fixed : 0x00100000u;
     pc98_simm_set_flat(d);
     pc98_simm_check_saved(d);
-    if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW))
+    if (pc98_has(d->model, PC98_FEAT_MBCFG))
         pc98_escd_check_saved(d);
     d->simm->decoding = -1;
     mem_mapping_add(&d->simm->map, simm_base, PC98_SIMM_TOP - simm_base,
@@ -1330,6 +1347,8 @@ nec_pc98_reset(void *priv)
     nec_pc98_update_sound_switch(d);
     d->ipl_bank   = 0;
     d->flash_bank = 0xffu;
+    if (d->epson)
+        pc98_epson_reset(d->epson);
     if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW) && d->firmware_banks) {
         d->flash_window = PC98_FLASH_WINDOW_INIT;
         flash_window_update(d);
@@ -1354,6 +1373,7 @@ nec_pc98_close(void *priv)
 
     rom_free(&d->sound_bios);
     rom_free(&d->fdd_bios);
+    pc98_epson_close(d->epson);
     free(d->ipl);
     free(d->firmware_banks);
     free(d->shadow_ram);
@@ -1456,11 +1476,20 @@ nec_pc98_init(const device_t *info)
      * same window at FE8000-FFFFFF for the 80286 reset vector.  The PC-H98S
      * only decodes F0000h-FFFFFh: its ITF tests E0000h-EFFFFh as plain RAM
      * (hcz8k[0B139] block table) and banks the 64 KiB window through 43Dh. */
+    if (pc98_has(d->model, PC98_FEAT_EPSON)) {
+        d->epson = pc98_epson_init(d->ipl, pc98_has(d->model, PC98_FEAT_EPSON_386));
+        if (!d->epson) {
+            nec_pc98_close(d);
+            return NULL;
+        }
+        return d;
+    }
+
     const uint32_t ipl_base = d->h98s ? 0x000f0000u : 0x000e8000u;
     const uint32_t ipl_size = d->h98s ? 0x00010000u : PC98_IPL_WINDOW_SIZE;
     mem_mapping_add(&d->ipl_low_map, ipl_base, ipl_size,
                     ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
-                    NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+                    NULL, pc98_rom_window_flags(d), d);
     mem_mapping_add(&d->ipl_high_map, 0x00fe8000, PC98_IPL_WINDOW_SIZE,
                     ipl_rb, ipl_rw, ipl_rl, NULL, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
@@ -1496,7 +1525,7 @@ nec_pc98_init(const device_t *info)
         d->board_sound_off = 1;
         io_sethandler(0x053d, 1, NULL, NULL, NULL, ram_bios_out, NULL, NULL, d);
     }
-    if (d->model == PC98_MODEL_F) {
+    if (pc98_has(d->model, PC98_FEAT_FDD_ROM)) {
         /* The drives are one pair here: high-density ones are the external
          * 1 MB unit's, others the built-in 640 KB ones. */
         const int one_mb = fdd_is_hd(&drives[0]) || fdd_is_hd(&drives[1]);
@@ -1517,7 +1546,7 @@ nec_pc98_init(const device_t *info)
          * IDE BIOS work RAM, when its gate is open, takes priority. */
         mem_mapping_add(&d->pci_bios_map, PC98_FLASH_WINDOW_BASE, PC98_FLASH_WINDOW_SIZE,
                         pci_bios_rb, pci_bios_rw, pci_bios_rl, NULL, NULL, NULL,
-                        NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, d);
+                        NULL, pc98_rom_window_flags(d), d);
         mem_mapping_disable(&d->pci_bios_map);
         d->flash_window = PC98_FLASH_WINDOW_INIT;
         io_sethandler(0x063c, 1, flash_window_in, NULL, NULL, flash_window_out, NULL, NULL, d);

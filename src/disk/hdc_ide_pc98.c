@@ -7,7 +7,7 @@
  *          This file is part of the Beige distribution.
  *
  *          Implementation of the NEC PC-98 onboard IDE interface
- *          (PC-9821Ap2, PC-9821An, PC-9801BX4, PC-9821Xe10).
+ *          of the PC-98s that have one.
  *
  *          NEC never documented these ports. Port behavior is derived from
  *          the machines' IDE BIOSes, real PC-9821Xe10 probe logs in
@@ -47,7 +47,8 @@
  *            each drive twice), and NT 3.1 Setup's 07h probe finds two banks
  *            as on the real board.
  *
- *          - PC-9801BX4 and PC-9821Xe10 (ide_pc9801bx4_device): dual-bank
+ *          - PC-9801BX4, PC-9821Xe10, PC-9801BX2, PC-9821Ce2 and PC-9821Xa16
+ *            (ide_pc9801bx4_device): dual-bank
  *            interface with the newer 512-byte-only IDE BIOS (no 256-byte
  *            sector mode). Their IDE BIOS (flash bank 3) selects banks via
  *            0432h (unit / 2, offset 0D16h), and its IRQ handler saves 0432h

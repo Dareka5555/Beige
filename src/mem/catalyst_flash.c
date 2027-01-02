@@ -38,6 +38,10 @@
 
 #define CATALYST_AMD    0x01 /* An AMD part, which also takes auto select (80h). */
 #define CATALYST_28F020 0x02 /* The 2 Mbit part. */
+#define CATALYST_28F512 0x04 /* The 512 Kbit part. */
+#define CATALYST_28F256 0x08 /* The 256 Kbit part. */
+#define CATALYST_ST     0x10 /* An ST part. */
+#define CATALYST_TI     0x20 /* A TI part, with the Intel chip's signature. */
 
 enum {
     BLOCK_MAIN1,
@@ -67,6 +71,7 @@ struct catalyst_t {
     uint8_t  dirty;
     uint8_t  write_protect;
     uint8_t  id;
+    uint8_t  manufacturer;
     uint8_t *array;
 
     uint32_t size;
@@ -120,7 +125,7 @@ catalyst_read(uint32_t addr, void *priv)
                     ret = dev->id;
             } else {
                 if (addr == 0x00000)
-                    ret = 0x31; /* CATALYST */
+                    ret = dev->manufacturer;
                 else if (addr == 0x00001)
                     ret = dev->id;
             }
@@ -271,6 +276,25 @@ catalyst_flash_set_write_protect(catalyst_t *dev, int protect)
     dev->write_protect = !!protect;
 }
 
+/* Read and write cycles, and the array behind them, for boards that map the chip themselves. */
+uint8_t
+catalyst_flash_read(catalyst_t *dev, uint32_t addr)
+{
+    return catalyst_read(addr, dev);
+}
+
+void
+catalyst_flash_write(catalyst_t *dev, uint32_t addr, uint8_t val)
+{
+    catalyst_write(addr, val, dev);
+}
+
+uint8_t *
+catalyst_flash_get_data(catalyst_t *dev)
+{
+    return dev->array;
+}
+
 uint32_t
 catalyst_flash_get_size(const catalyst_t *dev)
 {
@@ -293,11 +317,21 @@ catalyst_flash_create(const device_t *model, const flash_cfg_t *cfg)
     if (model->local & CATALYST_28F020) {
         dev->size = 0x40000;
         dev->id   = dev->is_amd ? 0x2a : 0xbd; /* Am28F020, 28F020 */
+    } else if (model->local & CATALYST_28F512) {
+        dev->size = 0x10000;
+        dev->id   = dev->is_amd ? 0x25 : 0x02; /* Am28F512, M28F512 */
+    } else if (model->local & CATALYST_28F256) {
+        dev->size = 0x8000;
+        dev->id   = 0xa8; /* M28F256 */
     } else {
         dev->size = 0x20000;
         dev->id   = dev->is_amd ? 0xa7 : 0xb4; /* Am28F010, 28F010 */
     }
-    dev->mask = dev->size - 1;
+    dev->mask         = dev->size - 1;
+    if (model->local & CATALYST_ST)
+        dev->manufacturer = 0x20;
+    else
+        dev->manufacturer = (model->local & CATALYST_TI) ? 0x89 : 0x31; /* TI (as Intel), Catalyst */
 
     dev->array = (uint8_t *) calloc(1, dev->size);
     memset(dev->array, 0xff, dev->size);
@@ -503,6 +537,62 @@ const device_t amd_am28f010_flash_device = {
     .internal_name = "amd_am28f010_flash",
     .flags         = DEVICE_PCI,
     .local         = CATALYST_AMD,
+    .init          = catalyst_flash_init,
+    .close         = catalyst_flash_close,
+    .reset         = catalyst_flash_bios_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t amd_am28f512_flash_device = {
+    .name          = "AMD Am28F512 Flash BIOS",
+    .internal_name = "amd_am28f512_flash",
+    .flags         = DEVICE_PCI,
+    .local         = CATALYST_AMD | CATALYST_28F512,
+    .init          = catalyst_flash_init,
+    .close         = catalyst_flash_close,
+    .reset         = catalyst_flash_bios_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t st_m28f512_flash_device = {
+    .name          = "ST M28F512 Flash BIOS",
+    .internal_name = "st_m28f512_flash",
+    .flags         = DEVICE_PCI,
+    .local         = CATALYST_ST | CATALYST_28F512,
+    .init          = catalyst_flash_init,
+    .close         = catalyst_flash_close,
+    .reset         = catalyst_flash_bios_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t st_m28f256_flash_device = {
+    .name          = "ST M28F256 Flash BIOS",
+    .internal_name = "st_m28f256_flash",
+    .flags         = DEVICE_PCI,
+    .local         = CATALYST_ST | CATALYST_28F256,
+    .init          = catalyst_flash_init,
+    .close         = catalyst_flash_close,
+    .reset         = catalyst_flash_bios_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t ti_tms28f010b_flash_device = {
+    .name          = "TI TMS28F010B Flash BIOS",
+    .internal_name = "ti_tms28f010b_flash",
+    .flags         = DEVICE_PCI,
+    .local         = CATALYST_TI,
     .init          = catalyst_flash_init,
     .close         = catalyst_flash_close,
     .reset         = catalyst_flash_bios_reset,

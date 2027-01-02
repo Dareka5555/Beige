@@ -93,6 +93,7 @@ enum {
 };
 
 #define ONBOARD 0x0100
+#define PC98    0x0200 /* with ONBOARD: beside a PC-98's own display, whose memory is at A0000h */
 
 typedef struct tgui_ovl_t {
     int      x, y, w, h;
@@ -101,6 +102,7 @@ typedef struct tgui_ovl_t {
 } tgui_ovl_t;
 
 typedef struct tgui_t {
+    uint8_t       pc98;
     mem_mapping_t linear_mapping;
     mem_mapping_t accel_mapping;
     mem_mapping_t mmio_mapping;
@@ -1208,6 +1210,9 @@ tgui_recalcmapping(tgui_t *tgui)
         else
             mem_mapping_disable(&tgui->accel_mapping);
     }
+
+    if (tgui->pc98)
+        mem_mapping_disable(&svga->mapping);
 
     if (tgui->type >= TGUI_9440) {
         if ((tgui->mmio_base != 0x00000000) && (svga->crtc[0x39] & 0x01))
@@ -5284,7 +5289,8 @@ tgui_init(const device_t *info)
 
     tgui->type = info->local & 0xff;
 
-    tgui->pci = !!(info->flags & DEVICE_PCI);
+    tgui->pci  = !!(info->flags & DEVICE_PCI);
+    tgui->pc98 = !!(info->local & PC98);
 
     switch (tgui->type) {
         case TGUI_9400CXI:
@@ -5551,6 +5557,31 @@ const device_t tgui9660_onboard_pci_device = {
     .force_redraw  = tgui_force_redraw,
     .config        = tgui9440_config
 };
+
+const device_t tgui9680_pc98_device = {
+    .name          = "Trident TGUI 9680XGi (NEC PC-9821)",
+    .internal_name = "tgui9680_pc98",
+    .flags         = DEVICE_PCI,
+    .local         = TGUI_9680 | ONBOARD | PC98,
+    .init          = tgui_init,
+    .close         = tgui_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = tgui_speed_changed,
+    .force_redraw  = tgui_force_redraw,
+    .config        = tgui96xx_config
+};
+
+/* The PC-98's output relay. */
+void
+tgui_pc98_select_output(void *priv, int selected)
+{
+    tgui_t *tgui = (tgui_t *) priv;
+
+    video_set_override(selected);
+    svga_set_override(&tgui->svga, !selected);
+    video_force_resize_set_monitor(1, tgui->svga.monitor);
+}
 
 const device_t tgui9680_pci_device = {
     .name          = "Trident TGUI 9680XGi PCI",

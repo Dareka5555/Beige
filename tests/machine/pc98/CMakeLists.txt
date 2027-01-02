@@ -95,6 +95,7 @@ enable_test_ipo(pc98_machine_tests)
 add_test(NAME pc98_machine COMMAND pc98_machine_tests)
 
 add_executable(pc98_video_mapping_tests ../pc98_video_mapping_test.c
+    ../../../src/chipset/pc98_epson.c
     ../../../src/cpu/pc98_wait.c
     ../../../src/utils/ini.c
     ../../../src/mem/pc98_rom.c
