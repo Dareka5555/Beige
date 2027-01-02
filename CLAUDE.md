@@ -4873,6 +4873,20 @@ v1aud-dos`, F8 ->
   `#1` an add-in card ignores it once the numbered section exists. Changing the guest code, the shader or the recompiler's speed needs `HOSTSPEED_VERSION` raised and
   the `HOSTSPEED_REF_*` values measured again on the i7-12700K with no build running. The timer list may not go empty: a bare CPU
   needs two timers. Test: HostspeedEstimate. Report: `Reports\Speed light in Settings 2026-12-20.md`.
+- NEC PC-FXGA and PC-FXGA DOS/V, a PC-FX on a card (2027-01-02, branch `pcfxga`, stage 1; `src/device/pcfxga.c`, `[Other peripherals] pcfxga =
+  pcfxga_dosv | pcfxga`, Settings > Other cards > Capture; report `Reports\PC-FXGA stage 1 2027-01-02.md`, the plan for the rest in `PC-FXGA
+  emulation deep dive 2027-01-02.md`). The card's computer is pcfxemu (Mednafen's PC-FX module, e34a82c, GPL 2 or later) in `src/device/pcfx/`,
+  behind `pcfx_core.h`; its CD-ROM drive is replaced by the card's bus, its HuC6273 (3D) left out. Names are made unique by `names.h`; never add that
+  folder to an include path (its `timer.h` and others have the names of Beige's). One instance, on a thread of its own, never ahead of the PC:
+  writes are queued with the card's clock, reads wait for the card, but for polls while nothing is under way (`FXGA_STALE`, `FXGA_IDLE`).
+  The card has no drive: KING (HuC6272) is the SCSI initiator and NEC's DOS program (FXGAV.EXE, FXGA.EXE) the target, which reads the PC's own
+  CD-ROM drive through MSCDEX; it has to keep running. No IRQ, DMA or memory. Ports from the base (PC-98 9B0h; DOS/V 300h and 13 others): +0 data
+  (read inverted), +2 ACK, byte waiting, RST, SEL, ATN / REQ, +4 BSY, C/D, I/O, MSG, reset, +Ah a delay timer (DOS/V, 0.57 us a count). Bit 0 of +2
+  (ACK) stays set until a block written at once has been taken whole: NEC's program waits for that bit alone before it changes the phase. +3, +5
+  and +7 are a second way to the card's BIOS, not emulated (+7 reads 02h: nothing to say). The ports are only as the programs use them, not
+  from a document. Needs `roms/video/pcfxga/pcfxga.rom`. The picture goes to a monitor of its own, the CD-ROM drive's audio to the card
+  (`sound_cd_direct`, option `cd_audio`), pads are the joysticks and the keypad. In the card's menu SELECT goes to the next item, RUN starts it; it ignores
+  RUN until its opening animation ends. `BEIGE_PCFXGA_LOG=1|2` logs the card. Test: Pcfxga.bus.
 - Sega Teradrive / IBM Teradrive, the PC side (2026-12-24, branch `teradrive`; machine `teradrive`, 286 at 10 MHz; report
   `Reports\Teradrive stage 1 - PC side 2026-12-24.md`, the plan for the rest in `Teradrive integration
   feasibility 2026-12-24.md`). `src/device/teradrive_bus.c` is the IBM 79F2661 bus switch, ports 1160h-1167h, with an 8 KB

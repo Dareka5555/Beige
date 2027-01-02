@@ -194,6 +194,10 @@ static void *filter_cd_audio_p                                          = NULL;
 static void (*filter_line_in)(int channel, double *buffer, void *priv) = NULL;
 static void *filter_line_in_p                                          = NULL;
 
+/* Beige: the CD drives' audio cable is on a card that plays it as it is, not
+   on the sound card. */
+int sound_cd_direct = 0;
+
 void (*filter_pc_speaker)(int channel, double *buffer, void *priv) = NULL;
 void *filter_pc_speaker_p                                          = NULL;
 
@@ -542,7 +546,7 @@ sound_cd_thread(UNUSED(void *param))
                     }
 
                     /* Apply sound card CD volume and filters */
-                    if (filter_cd_audio != NULL) {
+                    if ((filter_cd_audio != NULL) && !sound_cd_direct) {
                         filter_cd_audio(0, &(cd_buffer_temp[0]),
                                         filter_cd_audio_p);
                         filter_cd_audio(1, &(cd_buffer_temp[1]),

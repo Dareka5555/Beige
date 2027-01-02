@@ -6080,3 +6080,12 @@ msgstr "Socket %1"
 
 msgid "%1 Hz (host will resample)"
 msgstr "%1 Hz (o anfitrião fará a reamostragem)"
+
+msgid "PC-FX card:"
+msgstr "Placa PC-FX:"
+
+msgid "Numeric keypad as pad 1 (8 4 6 2, . 0 1 3 7 9 = I to VI, + = RUN, - = SELECT)"
+msgstr "Teclado numérico como comando 1 (8 4 6 2, . 0 1 3 7 9 = I a VI, + = RUN, - = SELECT)"
+
+msgid "CD-ROM drive's audio cable on this card, not on the sound card"
+msgstr "Cabo de áudio da unidade de CD-ROM nesta placa, não na placa de som"

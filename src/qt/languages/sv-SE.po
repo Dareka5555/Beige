@@ -6108,3 +6108,12 @@ msgstr "Sockel %1"
 
 msgid "%1 Hz (host will resample)"
 msgstr "%1 Hz (värden samplar om)"
+
+msgid "PC-FX card:"
+msgstr "PC-FX-kort:"
+
+msgid "Numeric keypad as pad 1 (8 4 6 2, . 0 1 3 7 9 = I to VI, + = RUN, - = SELECT)"
+msgstr "Numeriskt tangentbord som handkontroll 1 (8 4 6 2, . 0 1 3 7 9 = I till VI, + = RUN, - = SELECT)"
+
+msgid "CD-ROM drive's audio cable on this card, not on the sound card"
+msgstr "CD-ROM-enhetens ljudkabel på det här kortet, inte på ljudkortet"

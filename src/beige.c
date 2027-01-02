@@ -75,6 +75,7 @@
 #include <beige/isartc.h>
 #include <beige/io_board.h>
 #include <beige/modem_card.h>
+#include <beige/pcfxga.h>
 #include <beige/vid_capture.h>
 #include <beige/usb_next.h>
 #include <beige/pcmcia.h>
@@ -2200,6 +2201,9 @@ pc_reset_hard_init(void)
     /* Beige: the video capture card, if one is fitted (PCI machines only). */
     if (machine_has_bus(machine, MACHINE_BUS_PCI))
         capture_card_reset();
+
+    /* Beige: the PC-FXGA, if one is fitted. */
+    pcfxga_reset();
 
     /* Beige: the USB controller card, if one is fitted; an older
        config's USB ports written down as assignments (once); then the hubs,

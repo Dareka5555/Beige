@@ -228,6 +228,7 @@ extern void sound_in_set_test_tone(double hz, double dbfs); /* Beige: automation
 
 
 
+extern int  sound_cd_direct;
 extern void sound_set_cd_audio_filter(void (*filter)(int     channel,
                                                      double *buffer, void *priv),
                                       void *priv);

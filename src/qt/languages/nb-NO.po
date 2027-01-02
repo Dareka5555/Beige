@@ -6070,3 +6070,12 @@ msgstr "Sokkel %1"
 
 msgid "%1 Hz (host will resample)"
 msgstr "%1 Hz (verten resampler)"
+
+msgid "PC-FX card:"
+msgstr "PC-FX-kort:"
+
+msgid "Numeric keypad as pad 1 (8 4 6 2, . 0 1 3 7 9 = I to VI, + = RUN, - = SELECT)"
+msgstr "Talltastatur som kontroller 1 (8 4 6 2, . 0 1 3 7 9 = I til VI, + = RUN, - = SELECT)"
+
+msgid "CD-ROM drive's audio cable on this card, not on the sound card"
+msgstr "CD-ROM-stasjonens lydkabel på dette kortet, ikke på lydkortet"

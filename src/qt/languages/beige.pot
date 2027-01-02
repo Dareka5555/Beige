@@ -6174,3 +6174,12 @@ msgid "%n of them free for USB cards (as the machine was last started)."
 msgid_plural "%n of them free for USB cards (as the machine was last started)."
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "PC-FX card:"
+msgstr ""
+
+msgid "Numeric keypad as pad 1 (8 4 6 2, . 0 1 3 7 9 = I to VI, + = RUN, - = SELECT)"
+msgstr ""
+
+msgid "CD-ROM drive's audio cable on this card, not on the sound card"
+msgstr ""

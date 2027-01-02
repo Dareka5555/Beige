@@ -6208,3 +6208,12 @@ msgstr "Socket %1"
 
 msgid "%1 Hz (host will resample)"
 msgstr "%1 Hz (l'host eseguirà il ricampionamento)"
+
+msgid "PC-FX card:"
+msgstr "Scheda PC-FX:"
+
+msgid "Numeric keypad as pad 1 (8 4 6 2, . 0 1 3 7 9 = I to VI, + = RUN, - = SELECT)"
+msgstr "Tastierino numerico come controller 1 (8 4 6 2, . 0 1 3 7 9 = I - VI, + = RUN, - = SELECT)"
+
+msgid "CD-ROM drive's audio cable on this card, not on the sound card"
+msgstr "Cavo audio dell'unità CD-ROM su questa scheda, non sulla scheda audio"
