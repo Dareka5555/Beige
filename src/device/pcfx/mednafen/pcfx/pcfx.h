@@ -55,18 +55,14 @@ enum
  PCFX_EVENT_PAD = 0,
  PCFX_EVENT_TIMER,
  PCFX_EVENT_KING,
- PCFX_EVENT_ADPCM
+ PCFX_EVENT_ADPCM,
+ PCFX_EVENT_HUC6273
 };
 
 #define PCFX_EVENT_NONONO       0x7fffffff
 
 void PCFX_SetEvent(const int type, const v810_timestamp_t next_timestamp);
 int PCFX_SwapCD(const char *path);
-#ifdef HAVE_HUC6273
-bool PCFX_HuC6273Active(void);
-#else
-static inline bool PCFX_HuC6273Active(void) { return false; }
-#endif
 void PCFX_SetControllerType(uint8_t type);
 uint8_t PCFX_GetControllerType(void);
 /* Per-port controller type (port 0/1): 0 = gamepad, 1 = PC-FX mouse. */
