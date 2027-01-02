@@ -40,8 +40,40 @@ typedef enum pc98_model_t {
     PC98_MODEL_AP2  = 3,
     PC98_MODEL_AN   = 4,
     PC98_MODEL_XE10 = 5,
-    PC98_MODEL_H98S = 6
+    PC98_MODEL_H98S = 6,
+    PC98_MODEL_F    = 7,  /* PC-9801F: 8086, 8 colours, no ITF */
+    PC98_MODEL_VM   = 8,  /* PC-9801VM: V30, no ITF */
+    PC98_MODEL_UV2  = 9,  /* PC-9801UV2: V30, no ITF */
+    PC98_MODEL_UX   = 10, /* PC-9801UX: 80286 */
+    PC98_MODEL_RS   = 11, /* PC-9801RS: 386SX */
+    PC98_MODEL_DX   = 12, /* PC-9801DX: the DA's board with an 80286 */
+    PC98_MODEL_FS   = 13, /* PC-9801FS: 386SX, 24 software switches */
+    PC98_MODEL_US   = 14, /* PC-9801US: 386SX, 24 software switches, IDE */
+    PC98_MODEL_BX2  = 15, /* PC-9801BX2: 486SX, IDE */
+    PC98_MODEL_AS   = 16, /* PC-9821As: 486DX, 256 colours */
+    PC98_MODEL_CE   = 17  /* PC-9821Ce: 486SX, 256 colours */
 } pc98_model_t;
+
+/* The board a model's is built like, for what the boards of one line share:
+ * the VX's (switches on the front panel), the DA's, or the model's own. */
+static inline pc98_model_t
+pc98_board(pc98_model_t model)
+{
+    switch (model) {
+        case PC98_MODEL_F:
+        case PC98_MODEL_VM:
+        case PC98_MODEL_UV2:
+        case PC98_MODEL_UX:
+        case PC98_MODEL_RS:
+            return PC98_MODEL_VX;
+        case PC98_MODEL_DX:
+        case PC98_MODEL_FS:
+        case PC98_MODEL_US:
+            return PC98_MODEL_DA;
+        default:
+            return model;
+    }
+}
 
 /* What a machine's board has.  Ask about the hardware with pc98_has(), and
  * compare models only for a quirk of one machine: product lines and firmware
@@ -68,7 +100,12 @@ enum {
     PC98_FEAT_RS_FIFO        = 1 << 14, /* RS-232C with 16-byte FIFOs, 0130h-0138h */
     PC98_FEAT_PEGC_PLANAR    = 1 << 15, /* the PEGC's planar mode, E0100h and E0104h-E019Fh */
     PC98_FEAT_9821_CG        = 1 << 16, /* PC-9821 character generator and font ROM */
-    PC98_FEAT_72020          = 1 << 17  /* uPD72020 GDC */
+    PC98_FEAT_72020          = 1 << 17, /* uPD72020 GDC */
+    PC98_FEAT_SDIP24         = 1 << 18, /* two banks of 12 software DIPs, 841Eh-8F1Eh */
+    PC98_FEAT_SDIP_F6        = 1 << 19, /* those banks are chosen with A0h/E0h at 00F6h, not at 8F1Fh */
+    PC98_FEAT_CFG_468        = 1 << 20, /* settings in paged battery RAM, 0468h/046Ch, instead */
+    PC98_FEAT_NO_EGC         = 1 << 21, /* GRCG only */
+    PC98_FEAT_NO_GRCG        = 1 << 22  /* neither GRCG nor EGC, and 8 colours */
 };
 
 static inline int
@@ -78,18 +115,36 @@ pc98_features(pc98_model_t model)
         case PC98_MODEL_AP2:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_S3 |
                    PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR | PC98_FEAT_IEEE1284 |
-                   PC98_FEAT_PEGC_PLANAR | PC98_FEAT_9821_CG | PC98_FEAT_72020;
+                   PC98_FEAT_PEGC_PLANAR | PC98_FEAT_9821_CG | PC98_FEAT_72020 | PC98_FEAT_SDIP24;
         case PC98_MODEL_AN:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_S3 |
                    PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR | PC98_FEAT_SIMM |
                    PC98_FEAT_IEEE1284 | PC98_FEAT_ECP | PC98_FEAT_RS_FIFO |
-                   PC98_FEAT_PEGC_PLANAR | PC98_FEAT_9821_CG | PC98_FEAT_72020;
+                   PC98_FEAT_PEGC_PLANAR | PC98_FEAT_9821_CG | PC98_FEAT_72020 | PC98_FEAT_SDIP24;
         case PC98_MODEL_BX4:
         case PC98_MODEL_XE10:
             return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_GD5430 | PC98_FEAT_MBCFG |
                    PC98_FEAT_BIOS_SHADOW | PC98_FEAT_KBD_119 | PC98_FEAT_SIMM |
                    PC98_FEAT_BX4_XE10_BOARD | PC98_FEAT_IEEE1284 | PC98_FEAT_ECP |
-                   PC98_FEAT_RS_FIFO | PC98_FEAT_9821_CG | PC98_FEAT_72020;
+                   PC98_FEAT_RS_FIFO | PC98_FEAT_9821_CG | PC98_FEAT_72020 | PC98_FEAT_SDIP24;
+        case PC98_MODEL_F:
+            return PC98_FEAT_NO_EGC | PC98_FEAT_NO_GRCG;
+        case PC98_MODEL_VM:
+        case PC98_MODEL_UV2:
+            return PC98_FEAT_NO_EGC;
+        case PC98_MODEL_FS:
+        case PC98_MODEL_US:
+            return PC98_FEAT_SDIP24 | PC98_FEAT_SDIP_F6 | PC98_FEAT_SDIP_CG;
+        case PC98_MODEL_BX2:
+            return PC98_FEAT_EXT_IO | PC98_FEAT_SDIP24 | PC98_FEAT_SDIP_CG | PC98_FEAT_MEMSW_NVR |
+                   PC98_FEAT_SIMM;
+        case PC98_MODEL_CE:
+            return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_SDIP_CG |
+                   PC98_FEAT_MEMSW_NVR | PC98_FEAT_9821_CG | PC98_FEAT_72020 | PC98_FEAT_SDIP24 |
+                   PC98_FEAT_SDIP_F6;
+        case PC98_MODEL_AS:
+            return PC98_FEAT_EXT_IO | PC98_FEAT_PEGC | PC98_FEAT_ONBOARD_86 | PC98_FEAT_MEMSW_NVR |
+                   PC98_FEAT_PEGC_PLANAR | PC98_FEAT_9821_CG | PC98_FEAT_72020 | PC98_FEAT_CFG_468;
         default:
             return 0;
     }
@@ -113,9 +168,12 @@ pc98_has(pc98_model_t model, int feature)
 #define PC98_BX4_BANK_SIZE  0x8000u
 #define PC98_BX4_BANKS_SIZE (8u * PC98_BX4_BANK_SIZE)
 int      pc98_ipl_available_for_model(pc98_model_t model);
+/* The internal name of a machine whose files are found by it, else NULL. */
+const char *pc98_model_name(pc98_model_t model);
 /* The caller owns the IPL and, for a banked image, the original banks. */
 uint8_t *pc98_ipl_load_for_model(pc98_model_t model, uint8_t **firmware_banks);
-/* The DA merged dump's C-Bus view (00000-0FFFF); NULL for split/HRC sets. */
+/* The merged dump's C-Bus view (00000-0FFFF) of the DA, DX, FS or US, with the
+ * onboard sound BIOS; NULL for a split set. */
 const uint8_t *pc98_da_cbus_rom(void);
 /* Exact, complete getitf98 dump; never falls back to VX firmware. */
 uint8_t *pc98_bx4_banks_load(void);

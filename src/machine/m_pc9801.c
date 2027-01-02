@@ -410,7 +410,9 @@ int
 machine_pc98_has_kbd_leds(int m)
 {
     return (machines[m].init == machine_pc9801bx4_init) || (machines[m].init == machine_pc9821xe10_init) ||
-           (machines[m].init == machine_pc9821ap2_init) || (machines[m].init == machine_pc9821an_init);
+           (machines[m].init == machine_pc9821ap2_init) || (machines[m].init == machine_pc9821an_init) ||
+           ((machines[m].init == machine_pc98_cbus_init) &&
+            pc98_has((pc98_model_t) machines[m].vid_device->local, PC98_FEAT_EXT_IO));
 }
 
 /* Whether PC-98 machine m keeps its DIP switches in software, set in a setup
@@ -418,7 +420,9 @@ machine_pc98_has_kbd_leds(int m)
 int
 machine_pc98_has_setup_menu(int m)
 {
-    return machine_pc98_has_kbd_leds(m) || (machines[m].init == machine_pc9801da_init);
+    return machine_pc98_has_kbd_leds(m) || (machines[m].init == machine_pc9801da_init) ||
+           ((machines[m].init == machine_pc98_cbus_init) &&
+            (pc98_board((pc98_model_t) machines[m].vid_device->local) == PC98_MODEL_DA));
 }
 
 int

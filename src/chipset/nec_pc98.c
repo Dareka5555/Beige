@@ -546,7 +546,8 @@ pc98_flash_bank_out(uint16_t port, uint8_t val, void *priv)
 void
 nec_pc98_update_sound_switch(nec_pc98_t *d)
 {
-    if (!d || !d->video || !pc98_has(d->model, PC98_FEAT_ONBOARD_86))
+    /* The As has no such RAM, and its sound is always on. */
+    if (!d || !d->video || !d->video->backup_ram || !pc98_has(d->model, PC98_FEAT_ONBOARD_86))
         return;
 
     /* SETUP stores inverted sound bits at CG 5620h, line 4 (RAM 409h):
@@ -690,6 +691,12 @@ pc98_simm_layout(nec_pc98_t *d)
         d->simm->flag_lo    = 0x72u;
         d->simm->flag_a5    = 0x27u;
         d->simm->fixed      = pc98_simm_pow2_floor(d, total);
+        /* The BX2's ITF doesn't size the DRAM below the rows: it takes 4 MiB
+         * with 063Dh bit 4 set, as it reads with nothing there, else 2 MiB
+         * (F800:2AFE).  The rest, its layout and where it saves it, is the
+         * BX4's. */
+        if (d->model == PC98_MODEL_BX2)
+            d->simm->fixed = 0x00400000u;
     }
     base          = d->simm->fixed;
     left          = total - d->simm->fixed;
@@ -817,7 +824,7 @@ pc98_simm_check_saved(nec_pc98_t *d)
     if (!ok) {
         pc98_log("[PC98] saved DRAM rows do not match %d KB, requesting sizing\n", mem_size);
         bram[pc98_simm_cg57_index(d->simm->flag_lo, d->simm->flag_a5)] = 0x00u;
-        if (d->model != PC98_MODEL_AN)
+        if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW))
             pc98_escd_empty(d); /* it lists the memory ranges too */
     }
 }
@@ -1083,7 +1090,7 @@ pc98_simm_init(nec_pc98_t *d)
     simm_base = (d->simm->fixed > 0x00100000u) ? d->simm->fixed : 0x00100000u;
     pc98_simm_set_flat(d);
     pc98_simm_check_saved(d);
-    if (d->model != PC98_MODEL_AN)
+    if (pc98_has(d->model, PC98_FEAT_BIOS_SHADOW))
         pc98_escd_check_saved(d);
     d->simm->decoding = -1;
     mem_mapping_add(&d->simm->map, simm_base, PC98_SIMM_TOP - simm_base,
@@ -1199,7 +1206,7 @@ pc98_da_ram_hole_write_l(uint32_t addr, uint32_t val, void *priv)
 void
 nec_pc98_set_da_ram_hole(nec_pc98_t *d, int open)
 {
-    if (!d || (d->model != PC98_MODEL_DA))
+    if (!d || (pc98_board(d->model) != PC98_MODEL_DA))
         return;
     if (open)
         mem_mapping_enable(&d->da_ram_hole);
@@ -1238,7 +1245,7 @@ nec_pc98_attach_video(nec_pc98_t *d, void *video)
     if (pc98_has(d->model, PC98_FEAT_EXT_IO))
         io_sethandler(0x043b, 1, pc98_hole_15m_in, NULL, NULL,
                       pc98_hole_15m_out, NULL, NULL, d);
-    if (d->model == PC98_MODEL_DA) {
+    if (pc98_board(d->model) == PC98_MODEL_DA) {
         mem_mapping_add(&d->da_ram_hole, 0x80000u, 0x20000u,
                         pc98_da_ram_hole_read_b, pc98_da_ram_hole_read_w, pc98_da_ram_hole_read_l,
                         pc98_da_ram_hole_write_b, pc98_da_ram_hole_write_w, pc98_da_ram_hole_write_l,
@@ -1475,6 +1482,22 @@ const device_t pc9801vx_chipset_device = {
     .internal_name = "pc9801vx_chipset",
     .flags         = 0,
     .local         = PC98_MODEL_VX,
+    .init          = nec_pc98_init,
+    .close         = nec_pc98_close,
+    .reset         = nec_pc98_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+/* Every machine without a device of its own here: the model is the parameter
+ * it is added with. */
+const device_t pc98_cbus_chipset_device = {
+    .name          = "NEC PC-98 memory controller",
+    .internal_name = "pc98_cbus_chipset",
+    .flags         = 0,
+    .local         = 0,
     .init          = nec_pc98_init,
     .close         = nec_pc98_close,
     .reset         = nec_pc98_reset,
