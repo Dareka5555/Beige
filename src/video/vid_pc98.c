@@ -1547,7 +1547,7 @@ pc98_backup_ram_file(pc98_model_t model)
     static char name[32];
 
     if (pc98_model_name(model)) {
-        if (!pc98_has(model, PC98_FEAT_SDIP_CG))
+        if (!pc98_has(model, PC98_FEAT_SDIP_CG | PC98_FEAT_BX4_XE10_BOARD))
             return NULL;
         snprintf(name, sizeof(name), "%s_sram.nvr", pc98_model_name(model));
         return name;
