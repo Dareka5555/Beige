@@ -20,7 +20,7 @@ macos)
     more='In Finder, Go > Go to Folder... opens ~/Library/Application Support.
 Use the first one: macOS can run a downloaded app from another place, and then a folder next to it is not seen.' ;;
 *)
-    sed -n '2,8p' "$0" >&2
+    sed -n '2,7p' "$0" >&2
     exit 1 ;;
 esac
 cat <<EOF
