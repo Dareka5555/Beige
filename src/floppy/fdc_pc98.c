@@ -42,7 +42,7 @@
 /* Switch register read back at 94h / CCh. */
 #define PC98_FDC_SW_FIXED 0x40u /* D6 reads as 1 on both interfaces */
 #define PC98_FDC_SW_640   0x20u /* D5 reads as 1 on the 640KB interface */
-#define PC98_FDC_SW_RDY   0x10u /* 640KB interface only: drive ready */
+#define PC98_FDC_SW_RDY   0x10u /* 640KB interface, on the PC-386M both: drive ready */
 #define PC98_FDC_SW_TYP1  0x08u /* FDD #3,#4 type: 1 = 1MB/640KB dual */
 #define PC98_FDC_SW_TYP0  0x04u /* FDD #1,#2 type: 1 = 1MB/640KB dual */
 
@@ -261,7 +261,7 @@ pc98_fdc_selected_bank(const pc98_fdc_t *d)
 
     /* The F has two interfaces of their own and no BEh: its drives are either
      * the built-in 640 KB ones or the external 1 MB unit's. */
-    if (d->model == PC98_MODEL_F)
+    if (pc98_has(d->model, PC98_FEAT_FDD_ROM))
         return !!(d->fdc_mode & PC98_FDC_MODE_PE);
 
     if (dip & PC98_FDC_MODE_SW31)
@@ -328,8 +328,11 @@ pc98_fdc_switch_value(pc98_fdc_t *d, int port_640)
 {
     uint8_t v = PC98_FDC_SW_FIXED | PC98_FDC_SW_TYP0;
 
-    if (port_640) {
+    if (port_640)
         v |= PC98_FDC_SW_640;
+    /* The PC-386M's BIOS waits for READY in the register of whichever
+     * interface it uses, up to a second before each check of a drive. */
+    if (port_640 || pc98_has(d->model, PC98_FEAT_EPSON_386)) {
         if (d->fdc) {
             const int drive = real_drive(d->fdc, d->fdc->drive);
             if (drive < (pc98_board(d->model) == PC98_MODEL_VX ? 4 : 2) && fdd_is_ready(d->fdc->fdd[drive]))
@@ -1281,7 +1284,7 @@ fdc_out(uint16_t port, uint8_t val, void *priv)
             pc98_fdc_ctrl_write(d, port, val);
             return;
         case 0xbe:
-            if (d->model == PC98_MODEL_F)
+            if (pc98_has(d->model, PC98_FEAT_FDD_ROM))
                 return;
             {
                 pc98_fdc_trace(d, "mode  ", port, val);
@@ -1410,7 +1413,7 @@ pc98_fdc_reset(void *priv)
     pc98_fdc_forget_results(d);
     pc98_fdc_apply_startup_density(d);
     d->fdc_mode          = 0;
-    if ((d->model == PC98_MODEL_F) && pc98_fdc_prefers_1mb(d->fdc))
+    if (pc98_has(d->model, PC98_FEAT_FDD_ROM) && pc98_fdc_prefers_1mb(d->fdc))
         d->fdc_mode = PC98_FDC_MODE_FDE | PC98_FDC_MODE_PE;
     d->fdc_3mode_dev_sel = 2;
     d->fdc_3mode_144[0]  = 0;

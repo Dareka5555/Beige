@@ -489,6 +489,7 @@ extern const device_t pc98_cbus_chipset_device;
 extern const device_t pc9801h98s_chipset_device;
 extern const device_t pc9801bx4_chipset_device;
 extern const device_t pc9821xe10_chipset_device;
+extern const device_t pc98_pci_device;             /* NEC's PCI devices */
 extern const device_t pc9821ap2_chipset_device;
 extern const device_t pc9821an_chipset_device;
 

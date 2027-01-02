@@ -626,6 +626,11 @@ extern const device_t pc9801us_device;
 extern const device_t pc9801bx2_device;
 extern const device_t pc9821as_device;
 extern const device_t pc9821ce_device;
+extern const device_t pc286vs_device;
+extern const device_t pc386m_device;
+extern const device_t pc9801_1982_device;
+extern const device_t pc9821ce2_device;
+extern const device_t pc9821xa16_device;
 #endif
 extern void            machine_common_init_ex(const machine_t *, uint32_t flags);
 extern int             machine_ibm5140_init(const machine_t *);

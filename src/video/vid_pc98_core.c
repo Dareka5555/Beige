@@ -140,6 +140,9 @@ pc98_palette_register(pc98_video_t *v, unsigned reg)
     if (v->pegc_palette_active)
         return reg ? &v->pegc_palette[v->pegc_palette_index][component[reg - 1]]
                    : &v->pegc_palette_index;
+    if (v->epson_palette_select)
+        return reg ? &v->epson_palette[v->epson_palette_index][component[reg - 1]]
+                   : &v->epson_palette_index;
     if (v->ex_video_ff[0])
         return reg ? &v->analog_palette[v->palette_index][component[reg - 1]]
                    : &v->palette_index;
@@ -192,6 +195,10 @@ pc98_video_in8(pc98_video_t *v, uint16_t port)
             return upd7220_read(&v->graph_gdc, 0);
         case 0x00a2:
             return upd7220_read(&v->graph_gdc, 1);
+        /* The PC-9821Xa16's ITF reads back which of two copies of its settings
+         * it was checking; on the others it isn't known to be readable. */
+        case 0x00a1:
+            return pc98_has(v->model, PC98_FEAT_PCI) ? (uint8_t) v->font_addr : 0xffu;
         case 0x00a4:
             return v->display_page & 1;
         case 0x00a6:
@@ -302,7 +309,7 @@ pc98_video_out8(pc98_video_t *v, uint16_t port, uint8_t data)
         case 0x00aa:
         case 0x00ac:
         case 0x00ae:
-            if (!v->pegc_palette_active && v->ex_video_ff[0])
+            if (!v->pegc_palette_active && !v->epson_palette_select && v->ex_video_ff[0])
                 data &= 0x0f;
             *pc98_palette_register(v, (port - 0x00a8u) >> 1) = data;
             return;
