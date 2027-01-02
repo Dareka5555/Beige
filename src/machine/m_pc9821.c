@@ -93,8 +93,9 @@ machine_pc9821ap2_init(const machine_t *model)
 
 /* PC-9821An (98MATE A, May 1994): the Ap2's board in the same case with a
  * Pentium 90 (60 MHz x 1.5, i82497 cache controller, 256 KiB write-back L2)
- * and no PCI.  It differs from the Ap2 in pc98_features() only by its DRAM
- * decoding, and has its own firmware, NVR and SDIP files.  Its getitf98 banks follow the Ap2's logical
+ * and no PCI.  Besides its DRAM decoding it has what the Ap2 lacks: a printer
+ * port with ECP mode, RS-232C FIFOs and a second IDE bank.  It has its own
+ * firmware, NVR and SDIP files.  Its getitf98 banks follow the Ap2's logical
  * layout, with the IDE BIOS in bank 3; that IDE BIOS uses the Ap2's ports and
  * differs only by 32-bit sector arithmetic (drives up to 4.56 GB).  Not
  * modelled: the 82497 and its L2 beyond the ITF's cache test, and ITF
