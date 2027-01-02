@@ -14,6 +14,7 @@
 #   HAIKU_VARIANTS="qt" or "native"  only that one
 #   HAIKU_SETUP=1                    install the build dependencies in the VM first
 #                                    (after Beige began to need a new library)
+#   HAIKU_SERVER=local               this PC is the server (weekly.yml's Haiku job)
 #   HAIKU_JOBS=n                     compile jobs (default: the server's free cores, at most 6)
 set -euo pipefail
 RELEASE=${1:?usage: tools/haiku-release.sh <release> <last build number> [commit] [output folder]}
@@ -36,6 +37,24 @@ export MSYS_NO_PATHCONV=1
 die() { echo "haiku-release: $*" >&2; exit 1; }
 remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR -o ServerAliveInterval=20 -o ServerAliveCountMax=15 "$SERVER" "$@"; }
 
+# What needs the server: over ssh, or here.
+if [ "$SERVER" = local ]; then
+    reach() { :; }
+    free_jobs() { bash "$(cygpath -u "$WS")/Worktrees/_build-jobs.sh"; }
+    send() { mkdir -p "$WINJOB" && cp "$@" "$WINJOB/"; }
+    build() { wsl.exe -d Ubuntu -u root -- bash "$WSLJOB/job.sh" "$WSLJOB"; }
+    fetch() { cp "$WINJOB"/out/* "$1/"; }
+else
+    reach() { remote hostname; }
+    free_jobs() { remote '"C:\Program Files\Git\bin\bash.exe" '"$(cygpath -u "$WS")/Worktrees/_build-jobs.sh"; }
+    send() {
+        remote "if not exist ${WINJOB//\//\\} mkdir ${WINJOB//\//\\}"
+        scp -q -o BatchMode=yes -o LogLevel=ERROR "$@" "$SERVER:/$WINJOB/"
+    }
+    build() { remote "wsl -d Ubuntu -u root -- bash $WSLJOB/job.sh $WSLJOB"; }
+    fetch() { scp -q -o BatchMode=yes -o LogLevel=ERROR "$SERVER:/$WINJOB/out/*" "$1/"; }
+fi
+
 commit=$(git -C "$root" rev-parse --verify "$REF^{commit}") || die "no commit $REF"
 version=$(git -C "$root" show "$commit:CMakeLists.txt" | tr -d '\r' | sed -n 's/^ *VERSION \([0-9][0-9.]*\)$/\1/p' | head -n 1)
 last_release=$(git -C "$root" describe --tags --abbrev=0 --match 'v[0-9]*' "$commit") || die "no v<version> tag before $REF"
@@ -44,13 +63,13 @@ if [ -n "$WEEKLY" ]; then
 else
     [ "$version" = "$RELEASE" ] || die "CMakeLists.txt at $REF says $version, not $RELEASE"
 fi
-remote "hostname" >/dev/null || die "cannot reach $SERVER over ssh"
+reach >/dev/null || die "cannot reach $SERVER over ssh"
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 # LF endings, whatever this PC's checkout uses.
 git -C "$root" -c core.autocrlf=false -c core.eol=lf archive --format=tar "$commit" | gzip -1 > "$tmp/src.tar.gz"
 git -C "$root" show "$commit:tools/haiku-release-job.sh" > "$tmp/job.sh" || die "$REF has no tools/haiku-release-job.sh"
-jobs=${HAIKU_JOBS:-$(remote '"C:\Program Files\Git\bin\bash.exe" '"$(cygpath -u "$WS")/Worktrees/_build-jobs.sh" | tr -dc 0-9)}
+jobs=${HAIKU_JOBS:-$(free_jobs | tr -dc 0-9)}
 [ "${jobs:-0}" -ge 1 ] || jobs=3
 [ "$jobs" -le 6 ] || jobs=6   # the VM's processors
 cat > "$tmp/job.env" <<EOF
@@ -67,12 +86,11 @@ SETUP='${HAIKU_SETUP:-}'
 EOF
 
 echo "Sending $REF ($(du -h "$tmp/src.tar.gz" | cut -f1)) to $SERVER"
-remote "if not exist ${WINJOB//\//\\} mkdir ${WINJOB//\//\\}"
-(cd "$tmp" && scp -q -o BatchMode=yes -o LogLevel=ERROR src.tar.gz job.sh job.env "$SERVER:/$WINJOB/")
-remote "wsl -d Ubuntu -u root -- bash $WSLJOB/job.sh $WSLJOB" < /dev/null || die "the build on $SERVER failed (above)"
+(cd "$tmp" && send src.tar.gz job.sh job.env)
+build < /dev/null || die "the build on $SERVER failed (above)"
 
 mkdir -p "$tmp/out" "$OUT"
-(cd "$tmp" && scp -q -o BatchMode=yes -o LogLevel=ERROR "$SERVER:/$WINJOB/out/*" out/)
+(cd "$tmp" && fetch out)
 (cd "$tmp/out" && sha256sum -c SHA256SUMS) || die "a package was damaged on the way"
 for f in "$tmp"/out/*.hpkg; do
     n=$(basename "$f")

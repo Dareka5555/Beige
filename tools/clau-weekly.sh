@@ -20,7 +20,6 @@ repo=${GH_REPO:-BeigeEmu/Beige}
 weekly='^weekly-[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]+)?$'
 platforms=("Windows x64|Beige-Windows-64-" "Linux x86_64|Beige-Linux-x86_64-" "macOS arm64|Beige-macOS-arm64-"
            "Haiku x86_64 (Qt)|beige-" "Haiku x86_64 (native)|beige_native-")
-haiku_later="follows later: built separately"  # tools/clau-weekly-haiku.sh looks for it
 die() { echo "weekly: $*" >&2; exit 1; }
 is_weekly() { [[ $1 =~ $weekly ]] || die "'$1' is not a weekly's tag"; }
 # Oldest first; the second one of a day (-2) comes after the first.
@@ -71,8 +70,7 @@ Built from [${sha:0:10}](https://github.com/$repo/commit/$sha). When you report 
 EOF
     for p in "${platforms[@]}"; do
         none="not built this week"
-        [[ $p != macOS* ]] || none="still being built"
-        [[ $p != Haiku* ]] || none="$haiku_later"
+        [[ $p != macOS* && $p != Haiku* ]] || none="still being built"
         row "${p%%|*}" "${p#*|}" "$dir" "$none"
     done
     echo
