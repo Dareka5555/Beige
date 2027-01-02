@@ -245,9 +245,6 @@ static MDFN_ALIGN(8) uint32 rainbow_linebuffer[256];
 
 // 8 * 2 for left + right padding for scrolling
 static MDFN_ALIGN(8) uint32 bg_linebuffer[256 + 8 + 8];
-#ifdef HAVE_HUC6273
-static MDFN_ALIGN(8) uint8 huc6273_vce_top_prio_line[1024];
-#endif
 
 
 
@@ -5128,7 +5125,7 @@ static uint32 inline YUV888_TO_RGB888(uint32 yuv)
 #ifdef PCFX_HEADLESS
 /* "Illegal" colours: a Y, U, V whose red, green or blue lies outside 0..255.  Clamped here and by LCDs and upscalers, but the console puts it
  * into its video signal as it is, and CRTs smear it (Rusty's opening, red 386 of 255, on two of them over S-Video).  Looked for in the mixed line,
- * so only what is on show counts, cellophane and RAINBOW included; the HuC6273's own pixels are not looked at.  Off unless a frontend asks. */
+ * so only what is on show counts, cellophane and RAINBOW included.  Off unless a frontend asks. */
 static uint32 *illegal_counts;	/* pixels shown, by 24-bit YUV; NULL: not looking */
 static KING_IllegalColors illegal_now;
 static uint32 mixed_line[1024];
@@ -5178,7 +5175,7 @@ static void CheckIllegalLine(const MDFN_Pixel *target, unsigned width, unsigned 
   const MDFN_Pixel shown = (MDFN_Pixel)YUV888_TO_RGB888(yuv);
   unsigned n = 0, first = 0;
   for(unsigned i = x; i < end; i++)
-   if(target[i] == shown)	/* else the HuC6273 has drawn over it */
+   if(target[i] == shown)
    {
     if(!n++) first = i;
    }
@@ -5623,6 +5620,11 @@ static inline void VDC_PIXELMIX(bool SPRCOMBO_ON, bool BGCOMBO_ON)
 static void MixVDC(void) NO_INLINE;
 static void MixVDC(void)
 {
+#ifdef HAVE_HUC6273
+    // The PC-FXGA's 3D chip takes the place of the lower HuC6270, the one that
+    // shows where the other is transparent, when it is told to.
+    HuC6273_Line(vdc_linebuffers[0], fx_vce.raster_counter, fx_vce.dot_clock ? VDC_LINE_DOTS : 256);
+#endif
     // Optimization for when both layers are disabled in the VCE.
     if(!vce_rendercache.LayerPriority[LAYER_VDC_BG] && !vce_rendercache.LayerPriority[LAYER_VDC_SPR])
     {
@@ -5944,12 +5946,6 @@ static void MixLayers(void)
 #define	LAYER_MIX_BODY(index_256, index_vdc) \
       LAYER_MIX_BODY_PIX((bg_linebuffer + 8)[index_256], rainbow_linebuffer[index_256], index_vdc)
 
-#ifdef HAVE_HUC6273
-#define HUC6273_STORE_VCE_TOP_PRIO() huc6273_vce_top_prio_line[x] = (uint8)priority_remap[(zeout >> 28) & 0x7]
-#else
-#define HUC6273_STORE_VCE_TOP_PRIO() do { } while(0)
-#endif
-
 #define LAYER_MIX_FINAL_NOCELLO	\
        if(pixel[0])	\
         zeout = pixel[0];	\
@@ -5957,7 +5953,6 @@ static void MixLayers(void)
          zeout = pixel[1];	\
        if(pixel[2])	\
          zeout = pixel[2];	\
-       HUC6273_STORE_VCE_TOP_PRIO(); \
        target[x] = YUV888_TO_xxx(zeout);	\
       }
 
@@ -5991,7 +5986,6 @@ static void MixLayers(void)
        else     \
         zeout = pixel[2];       \
       } \
-      HUC6273_STORE_VCE_TOP_PRIO(); \
        target[x] = YUV888_TO_xxx(zeout);      \
      }
 
@@ -6032,7 +6026,6 @@ static void MixLayers(void)
        zeout = VCE_ExpandYUV16(vce_rendercache.CCR); \
       else \
        DOCELLOSPECIALFRONT(); \
-      HUC6273_STORE_VCE_TOP_PRIO(); \
        target[x] = YUV888_TO_xxx(zeout);	\
      }
 
@@ -6057,7 +6050,6 @@ static void MixLayers(void)
        else	\
         zeout = pixel[2];	\
       }	\
-      HUC6273_STORE_VCE_TOP_PRIO(); \
        target[x] = YUV888_TO_xxx(zeout);	\
      }
 
@@ -6148,17 +6140,6 @@ static void MixLayers(void)
     }
     vce_ndots = 0;
 	#undef YUV888_TO_xxx
-
-#ifdef HAVE_HUC6273
-    if(PCFX_HuC6273Active())
-    {
-     uint8 aurora_prio = 0;
-     if(priority_remap[LAYER_VDC_BG] > aurora_prio) aurora_prio = (uint8)priority_remap[LAYER_VDC_BG];
-     if(priority_remap[LAYER_VDC_SPR] > aurora_prio) aurora_prio = (uint8)priority_remap[LAYER_VDC_SPR];
-     if(priority_remap[LAYER_RAINBOW] > aurora_prio) aurora_prio = (uint8)priority_remap[LAYER_RAINBOW];
-     HuC6273_RenderLinePriority(target, fx_vce.raster_counter - 22, DisplayRect->w, huc6273_vce_top_prio_line, aurora_prio);
-    }
-#endif
 
 #ifdef PCFX_HEADLESS
     if(illegal_counts)
@@ -6311,12 +6292,11 @@ static void MDFN_FASTCALL KING_RunGfx(int32 clocks)
                            fx_vce.odd_field = !fx_vce.odd_field;
                         }
 
+#ifdef HAVE_HUC6273
+                        HuC6273_HSync(king_gfx_ts, fx_vce.raster_counter);
+#endif
                         if(fx_vce.raster_counter == 0)
                         {
-#ifdef HAVE_HUC6273
-                         HuC6273_SetTime(king_gfx_ts);
-                         HuC6273_FrameBoundary();
-#endif
                          for(uint_fast8_t chip = 0; chip < 2; chip++)
                           VDC_VSync(vdc_chips[chip], true);
                         }

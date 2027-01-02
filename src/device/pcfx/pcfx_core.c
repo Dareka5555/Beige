@@ -173,12 +173,6 @@ static uint16 Last_VDC_AR[2];
 
 #define WantHuC6273 true /* for the handlers below: the cards always have the 3D chip */
 
-bool
-PCFX_HuC6273Active(void)
-{
-    return true;
-}
-
 VDC *fx_vdc_chips[2];
 
 static uint16 BackupControl;

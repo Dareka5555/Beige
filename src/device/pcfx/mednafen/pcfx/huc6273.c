@@ -1,9 +1,10 @@
 /* Mednafen - Multi-system Emulator
  *
- * This file contains a conservative first-pass HuC6273(Aurora) implementation
- * for PC-FXGA software.  It is not a cycle-accurate renderer.  The goal here
- * is to model the command/register interface well enough for the card's 3D programs
- * to leave their hardware probes and submit/display simple fixed-point geometry.
+ * HuC6273 ("Aurora"), the 3D chip of the PC-FXGA: geometry, lighting, a pixel
+ * engine with texture, fog, shadow and dither, sprites, and its picture, which
+ * takes the place of the lower HuC6270 at the HuC6261.  From pcfxemu, whose
+ * command parser, transform, rasteriser and timing this keeps; the buffers,
+ * the pixel engine, the sprites and the display are rewritten.
  */
 
 #include "pcfx_env.h"
@@ -70,10 +71,15 @@ enum
  INT_RHIT   = 1 << 15,
 };
 
-enum { FB_W = 256, FB_H = 240, TEX_W = 256, TEX_H = 256 };
-
-// HuC6273 control bits used by the first-pass renderer.
-enum { TE_CTRL_ICM = 1 << 0, TE_CTRL_NNF = 1 << 1, TE_CTRL_BCE = 1 << 2, TE_CTRL_LTEN = 1 << 5, TE_CTRL_SPEN = 1 << 4, TE_CTRL_RJM = 1 << 9, PE_CTRL_C12M = 1 << 10, PE_CTRL_ZCAT = 1 << 9, PE_CTRL_OLEN = 1 << 8, PE_CTRL_TLEN = 1 << 5, PE_CTRL_TLM = 1 << 4 };
+// Control register bits.
+enum { TE_CTRL_ICM = 1 << 0, TE_CTRL_NNF = 1 << 1, TE_CTRL_BCE = 1 << 2, TE_CTRL_SPEN = 1 << 4, TE_CTRL_LTEN = 1 << 5,
+       TE_CTRL_MSH = 1 << 8, TE_CTRL_RJM = 1 << 9 };
+enum { PE_CTRL_FLSHC = 1 << 0, PE_CTRL_FLSHI = 1 << 1, PE_CTRL_RFOG = 1 << 2, PE_CTRL_FOG = 1 << 3, PE_CTRL_TLM = 1 << 4,
+       PE_CTRL_TLEN = 1 << 5, PE_CTRL_DZD = 1 << 6, PE_CTRL_PES = 1 << 7, PE_CTRL_OLEN = 1 << 8, PE_CTRL_ZCAT = 1 << 9,
+       PE_CTRL_C12M = 1 << 10, PE_CTRL_WDM = 1 << 11, PE_CTRL_SDW = 1 << 12, PE_CTRL_RSDW = 1 << 13, PE_CTRL_FWOZ = 1 << 14,
+       PE_CTRL_SSFT = 1 << 15 };
+enum { DC_HCE = 1 << 7, DC_ASWP = 1 << 8, DC_DTT = 1 << 11, DC_VOD = 1 << 12 };
+enum { MISC_NTRM = 1 << 0, MISC_FGST = 1 << 13, MISC_GSTD = 1 << 14, MISC_SEL = 1 << 15 };
 // PE target register: RBSEL bit 0 (Read pixel from the
 // Z buffer when 1), WBEN[1..0] in bits 2..1 (01 display buffer, 10 Z buffer).
 // WBEN gates every display/Z buffer write: primitives, Put image, Fill buffer.
@@ -105,7 +111,7 @@ static uint16 MemoryTest;
 static uint16 Results[16];
 static uint16 TE[256];
 static uint16 PE[16];
-static uint16 LUT[256];
+static uint16 LUT[4];      // the overlay plane's colours, 1 to 3
 
 // HuC6273 has an internal matrix unit used heavily by the 3D programs.  The
 // command stream generally builds a destination matrix with Misc op A6, then
@@ -115,25 +121,40 @@ static int16 MatrixSrc4[16];
 static int16 MatrixDst4[16];
 static bool ObjectMatrixValid;
 
-// 0x80510000..0x8051FFFF is the packed/CMT window.  The unpacked
-// texture XY writes use the following 128KiB region as 256x256 9-bit texels.
-static uint16 CommandTextureMem[0x10000];
+// The chip's memory.  Each of the two display buffers is 256 x 256 words of
+// 16 bits: the colour in bits 11..0, and four bits that the overlay plane
+// (15..14), the collision flags (15..12), the drawn flags of the hidden clear
+// (13..12) and the dither pattern (15..13) share.  The Z buffer is 16 bits
+// deep, 0x0000 the farthest and 0xFFFF the nearest.  The texture memory is
+// 9 bits wide, 16 banks of 256 x 256; command macros and sprite tables live
+// in the low 8 bits of it, two addresses a word.
+//
+// There are three display buffers here where the chip has two: a command is
+// carried out as it arrives, so the next picture may be started while the
+// last one still waits for the swap.
+enum { BUF_SIZE = 256 * 256, TEX_W = 256, TEX_H = 256, TEX_BANKS = 16 };
+static uint16 DispBuffer[3][BUF_SIZE];
+static uint16 ZBuffer[BUF_SIZE];
+static uint16 Texture[TEX_BANKS][BUF_SIZE];
+static int32 FrontBuffer;     // on show
+static int32 PendingBuffer;   // finished, waiting for the swap
+static int32 DrawBuffer;      // being drawn
+static uint8 FrontID;         // which of the chip's two buffers is the front one once the swap is done
+// The display control register, and the WDM, C12M and OLEN bits of PE
+// control, take effect with a swap: their values for the picture being drawn
+// (and for the one that waits), and for the one on show.
+static uint16 DrawMode, ShowMode;
+static uint16 CurDisplay, ShowDisplay;
+static bool ClearDue;         // the new back buffer is still to be cleared
+static uint8 FrameCount;      // vertical blanks since the last frame sync
+static bool Halted;           // after an automatic swap, until a soft restart
+static uint16 CurLine;        // horizontal syncs since the vertical one
+static uint16 ShowVTiming;    // vertical timing, taken over at the vertical sync
+static bool BlankSeen;        // this field's vertical blank has begun
+static uint64 ClearUntil, CMTUntil;
+// 12-bit colour words to 9 bits and back, by the I-C mask.
+static uint16 PackTable[0x1000], UnpackTable[0x200];
 
-static MDFN_Pixel FrameBuffer[3][FB_W * FB_H];
-static uint8 FrameValid[3][FB_W * FB_H];
-
-#define HUC6273_PIX_INVALID 0
-#define HUC6273_PIX_CLEAR   1
-#define HUC6273_PIX_DRAWN   2
-static int32 ZBuffer[FB_W * FB_H];
-enum { TEX_BANKS = 32 };
-static uint16 Texture[TEX_BANKS][TEX_W * TEX_H];
-static uint8 TextureValid[TEX_BANKS][TEX_W * TEX_H];
-static uint16 TextureUnpacked[TEX_BANKS][TEX_W * TEX_H];
-static uint8 TextureUnpackedValid[TEX_BANKS][TEX_W * TEX_H];
-static int FrontBuffer;
-static int DrawBuffer;
-static int PendingBuffer;
 static bool SwapPending;
 // The pending swap waits for Vblank (PE frame control SWV=1).
 static bool SwapPendingVsync;
@@ -145,7 +166,6 @@ static bool SwapPendingVsync;
 // "swap, dummy swap, PE sync, wait" sequence relies on this).
 static bool PEStalled;
 static uint16 HeldPEBits;
-static bool PELockedUntilFrame;
 
 // ---------------------------------------------------------------------------
 // Command timing.  The chip's drawing rates are about
@@ -205,13 +225,6 @@ static uint32 FifoQHead, FifoQCount;
 
 static inline uint64 HucNow(void) { return TimeBase + TimeNowTS; }
 static inline uint64 HucMax(uint64 a, uint64 b) { return a > b ? a : b; }
-static unsigned PELockFramesRemaining;
-static bool DeferredPEReadPending;
-static uint8 DeferredPEReadReg;
-static uint16 LastSpriteSCTAddress;
-static uint16 LastSpriteControl;
-static bool LastSpriteValid;
-static bool ReplayingSprites;
 
 static uint16 PendingFIFO[0x200];
 static uint32 PendingFIFOCountLive;
@@ -387,10 +400,6 @@ static void IRQChanged(void)
 }
 
 extern MDFN_Pixel FXVCE_GetPaletteNative(uint16 index);
-static MDFN_Pixel RGB444ToNative(uint16 c);
-static MDFN_Pixel TextureWordToNative(uint16 pix, float shade);
-static MDFN_Pixel TextureIndex9ToNative(uint16 pix, float shade);
-static MDFN_Pixel ColorWordToNative(uint16 pix);
 static void Complete(uint16 bits);
 
 static inline int16 S16(uint16 v) { return (int16)v; }
@@ -460,253 +469,197 @@ static int32 Matrix187Raw(uint8 addr, int32 def)
  return (int32)S16(TE[addr]);
 }
 
-static void ClearZTo(int32 z)
+// Where a display position lies in the buffers.  The 320 x 200 mode puts the
+// 64 columns past 255 below the first 200 lines, four lines to a line.
+static inline uint32 BufAddr(int x, int y)
 {
- for(int i = 0; i < FB_W * FB_H; i++)
-  ZBuffer[i] = z;
+ if(x < 256)
+  return ((uint32)y << 8) | (uint32)x;
+ return ((uint32)(((y >> 2) + 200) & 0xFF) << 8) | (uint32)((x - 256) + ((y & 3) << 6));
 }
 
-// Z buffer values are device Z: 16 bits,
-// zd = 65536 x zs + 65535, 0x0000 the farthest and 0xFFFF the nearest.  The
-// same scale is used by polygons, Fill buffer, Put image, Read pixel, the
-// clear Z value register and sprite Z values.
-static void ClearZ(void)
-{
- ClearZTo(0);
-}
+static inline int BufWidth(void) { return (DrawMode & PE_CTRL_WDM) ? 320 : 256; }
+static inline int BufHeight(void) { return (DrawMode & PE_CTRL_WDM) ? 200 : 256; }
 
-static void ClearAuroraFrameStorage(bool reset_buffer_indices)
+static void BuildICTables(void)
 {
- memset(FrameBuffer, 0, sizeof(FrameBuffer));
- memset(FrameValid, 0, sizeof(FrameValid));
- ClearZ();
- if(reset_buffer_indices)
+ const uint16 mask = PE[7] & 0x0FFF;
+ memset(UnpackTable, 0, sizeof(UnpackTable));
+ for(int v = 0; v < 0x1000; v++)
  {
-  FrontBuffer = 0;
-  DrawBuffer = 1;
-  PendingBuffer = 2;
-  SwapPending = false;
-  SwapPendingVsync = false;
-  PEStalled = false;
-  HeldPEBits = 0;
-  PELockedUntilFrame = false;
-  PELockFramesRemaining = 0;
-  DeferredPEReadPending = false;
-  LastSpriteValid = false;
-  ReplayingSprites = false;
- }
-}
-
-static int CountClearTextureCoverage(int bank, int xoff, int yoff)
-{
- bank &= (TEX_BANKS - 1);
- int covered = 0;
- for(int y = 0; y < FB_H; y++)
- {
-  const int sy = (y + yoff) & (TEX_H - 1);
-  const int row = sy * TEX_W;
-  for(int x = 0; x < FB_W; x++)
-  {
-   const int sx = (x + xoff) & (TEX_W - 1);
-   if(TextureUnpackedValid[bank][row + sx] || TextureValid[bank][row + sx])
-    covered++;
-  }
- }
- return covered;
-}
-
-static bool SelectClearTextureBank(int* out_bank, int* out_coverage, int xoff, int yoff)
-{
- if(!out_bank || !out_coverage)
-  return false;
-
- // PE register 9 is the clear-texture selector.  A few early
- // programs also leave useful clear texture data in the current PE
- // texture bank or bank 0, so probe those as conservative fallbacks.
- const int candidates[3] = { PE[9] & (TEX_BANKS - 1), PE[0] & (TEX_BANKS - 1), 0 };
- int best_bank = candidates[0];
- int best_coverage = -1;
- for(size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++)
- {
-  bool seen = false;
-  for(size_t j = 0; j < i; j++)
-   if(candidates[i] == candidates[j])
-    seen = true;
-  if(seen)
-   continue;
-  const int coverage = CountClearTextureCoverage(candidates[i], xoff, yoff);
-  if(coverage > best_coverage)
-  {
-   best_bank = candidates[i];
-   best_coverage = coverage;
-  }
- }
-
- *out_bank = best_bank;
- *out_coverage = best_coverage < 0 ? 0 : best_coverage;
- return best_coverage > 0;
-}
-
-static bool ClearDrawBufferFromClearTexture(uint16 clear_word)
-{
- const int xoff = PE[11] & (TEX_W - 1);
- const int yoff = PE[12] & (TEX_H - 1);
- int bank = 0;
- int coverage = 0;
- if(!SelectClearTextureBank(&bank, &coverage, xoff, yoff))
-  return false;
-
- // Maze2D keeps buffer-clear mode enabled while a small sprite sheet is
- // resident in texture memory; blindly copying that sheet caused the raw 64x64
- // art to appear in the next frame.  N-nyuu's title clear texture is a real
- // screen/background clear source and covers most of the 256x240 Aurora field.
- // Require broad coverage before accepting the texture clear path; otherwise
- // fall back to the D clear colour or to an invalid/transparent Aurora frame.
- if(coverage < (FB_W * FB_H * 3) / 4)
-  return false;
-
- const int clear_bank = bank & (TEX_BANKS - 1);
- const bool have_clear_colour = (clear_word & 0x0FFF) != 0;
- const MDFN_Pixel clear_native = have_clear_colour ? ColorWordToNative(clear_word) : 0;
- for(int y = 0; y < FB_H; y++)
- {
-  const int sy = (y + yoff) & (TEX_H - 1);
-  for(int x = 0; x < FB_W; x++)
-  {
-   const int sx = (x + xoff) & (TEX_W - 1);
-   const int so = sy * TEX_W + sx;
-   const int doff = y * FB_W + x;
-   if(TextureUnpackedValid[clear_bank][so])
+  uint16 out = 0;
+  int ob = 0;
+  for(int b = 0; b < 12; b++)
+   if(mask & (1U << b))
    {
-    FrameBuffer[DrawBuffer][doff] = TextureIndex9ToNative(TextureUnpacked[clear_bank][so], 1.0f);
-    FrameValid[DrawBuffer][doff] = HUC6273_PIX_DRAWN;
+    if(v & (1U << b))
+     out |= 1U << ob;
+    ob++;
    }
-   else if(TextureValid[clear_bank][so])
-   {
-    FrameBuffer[DrawBuffer][doff] = TextureWordToNative(Texture[clear_bank][so], 1.0f);
-    FrameValid[DrawBuffer][doff] = HUC6273_PIX_DRAWN;
-   }
-   else if(have_clear_colour)
-   {
-    FrameBuffer[DrawBuffer][doff] = clear_native;
-    FrameValid[DrawBuffer][doff] = HUC6273_PIX_DRAWN;
-   }
-   else
-   {
-    FrameBuffer[DrawBuffer][doff] = 0;
-    FrameValid[DrawBuffer][doff] = 0;
-   }
-  }
+  PackTable[v] = out & 0x1FF;
+  if(!(v & ~mask))
+   UnpackTable[out & 0x1FF] = (uint16)v;
  }
- return true;
 }
 
-static void ClearDrawBufferForNextFrame(void)
-{
- // DisplayControl bits 9..10 select explicit HuC6273 buffer-clear modes.
- // Bit 7 is only the hidden-clear enable gate; Same Game FX leaves this bit
- // set while drawing its tunnel/title scene, but does not request a texture
- // clear.  Treating bit 7 alone as a CWT clear copied the alphabet texture
- // sheet over Same Game's background.
- const uint16 clear_mode = (DisplayControl >> 9) & 0x3;
- const bool hidden_clear_enabled = (DisplayControl & (1 << 7)) != 0;
- const uint16 clear_word = PE[6] & 0x0FFF;
+// Between the 12 bits of the display buffer and the 9 of the texture memory
+// and of the palette.  C12M=1 turns the packing off.
+static inline uint16 PackColour(uint16 v, uint16 mode) { return (mode & PE_CTRL_C12M) ? (v & 0x1FF) : PackTable[v & 0xFFF]; }
+static inline uint16 UnpackColour(uint16 t) { return (DrawMode & PE_CTRL_C12M) ? (t & 0x1FF) : UnpackTable[t & 0x1FF]; }
 
- // PE[9]/PE[11]/PE[12] are the clear texture/CWT source registers.  Use
- // them only when the program selected a texture-capable buffer-clear mode;
- // mode 1 is a plain D/Z clear used by sprite programs, and hidden clear
- // by itself is not sufficient evidence that the texture buffer should become
- // the next frame background.
- if(clear_mode >= 2 && ClearDrawBufferFromClearTexture(clear_word))
- {
-  // Texture-backed clear already populated validity and pixels.
- }
- else if(clear_mode || (hidden_clear_enabled && clear_word))
- {
-  // An explicit buffer-clear mode clears the next draw buffer to the PE clear
-  // colour even when that colour is zero.  The previous code treated zero as
-  // transparent/invalid, exposing the underlying KING/VDC layer; a
-  // sprite program therefore showed a grey PC-FX background instead of the
-  // HuC6273's black cleared D buffer.  Keep hidden-clear-only zero as
-  // transparent to avoid reintroducing the Same Game alphabet-sheet/overlay
-  // regressions fixed earlier.
-  const MDFN_Pixel c = clear_word ? ColorWordToNative(PE[6]) : RGB444ToNative(0);
-  for(int i = 0; i < FB_W * FB_H; i++)
+// A 16-bit word of a table in the texture memory, from its even address.
+// Tables may run on into the next bank.
+static uint16 ReadTableWord(int bank, uint32 addr)
+{
+ const uint16* t = Texture[(bank + (addr >> 16)) & (TEX_BANKS - 1)];
+ addr &= 0xFFFE;
+ return (uint16)((t[addr] & 0xFF) | ((t[addr + 1] & 0xFF) << 8));
+}
+
+// The place in the texture memory that the clear from a texture, or the copy
+// to it, uses for a display position; -1 when it is outside the bank group.
+// Banks lie in groups of 4 x 2.
+static int32 ClearTexel(int x, int y)
+{
+ const int w = BufWidth(), h = BufHeight();
+ const int nx = ((PE[11] >> 13) & 3) == 1 ? 1 : ((PE[11] >> 13) & 3) == 2 ? 2 : 4;
+ const int ny = (PE[12] & 0x2000) ? 1 : 2;
+ const int bank = PE[9] & (TEX_BANKS - 1);
+ const int sx = x + (PE[11] & 0x1FF), sy = y + (PE[12] & 0xFF);
+ int col = (bank & (nx - 1)) + sx / w;
+ int row = ((bank >> 2) & (ny - 1)) + sy / h;
+ if((col >= nx && !(PE[11] & 0x8000)) || (row >= ny && !(PE[12] & 0x8000)))
+  return -1;
+ col = (bank & 3 & ~(nx - 1)) + col % nx;
+ row = ((bank >> 2) & 1 & ~(ny - 1)) + row % ny;
+ return (int32)((((bank & ~7) | (row << 2) | col) << 16) | BufAddr(sx % w, sy % h));
+}
+
+static inline uint16* TexelAt(int32 a) { return &Texture[a >> 16][a & 0xFFFF]; }
+
+static inline uint16 WithI(uint16 c, int i)
+{
+ return (uint16)((c & 0x003F) | ((i < 0 ? 0 : i > 0x3F ? 0x3F : i) << 6));
+}
+
+// What happens to the new back buffer after a swap.
+static void ClearBackBuffer(uint16 control)
+{
+ uint16* d = DispBuffer[DrawBuffer];
+ const int mode = (control >> 9) & 3;
+ const uint16 mask = PE[10], colour = PE[6];
+ const int w = BufWidth(), h = BufHeight();
+
+ if((control & DC_DTT) && mode != 2)
+  for(int y = 0; y < h; y++)
+   for(int x = 0; x < w; x++)
+   {
+    const int32 a = ClearTexel(x, y);
+    if(a >= 0)
+     *TexelAt(a) = PackColour(d[BufAddr(x, y)], DrawMode);
+   }
+
+ // Hidden clear: on the chip the pixels are marked as not drawn while they
+ // are read out to the screen; such a pixel shows the clear colour and passes
+ // any Z compare.  So it costs no time.
+ if(control & DC_HCE)
+  for(int i = 0; i < BUF_SIZE; i++)
   {
-   FrameBuffer[DrawBuffer][i] = c;
-   FrameValid[DrawBuffer][i] = (clear_word ? HUC6273_PIX_DRAWN : HUC6273_PIX_CLEAR);
+   d[i] = (uint16)((((d[i] & ~mask) | (colour & mask)) & 0xC000) | (colour & 0x0FFF));
+   ZBuffer[i] = 0;
   }
- }
- else
+
+ if(mode == 1)
+  for(int i = 0; i < BUF_SIZE; i++)
+   d[i] = (uint16)((d[i] & ~mask) | (colour & mask));
+ else if(mode == 2)
  {
-  memset(FrameBuffer[DrawBuffer], 0, sizeof(FrameBuffer[DrawBuffer]));
-  memset(FrameValid[DrawBuffer], 0, sizeof(FrameValid[DrawBuffer]));
+  const int shift = (PE[9] >> 8) & 3;
+  for(int y = 0; y < h; y++)
+   for(int x = 0; x < w; x++)
+   {
+    const int32 a = ClearTexel(x, y);
+    uint16* p = &d[BufAddr(x, y)];
+    uint16 v = colour & 0x0FFF;
+    if(a >= 0)
+    {
+     v = UnpackColour(*TexelAt(a));
+     if(shift)
+      v = WithI(v, shift == 3 ? (v >> 6) << 1 : (v >> 6) >> shift);
+    }
+    v |= colour & 0xF000;
+    *p = (uint16)((*p & ~mask) | (v & mask));
+   }
  }
- // The Z buffer is cleared with the PE clear Z value register.
- ClearZTo(PE[4]);
+ if(mode == 1 || mode == 2)
+  for(int i = 0; i < BUF_SIZE; i++)
+   ZBuffer[i] = PE[4];
 }
 
-static unsigned BufferSwapLockFrames(uint16 frame_control)
+// Everything in the buffers goes to zero: power on only.
+static void ClearMemory(void)
 {
- // Programs commonly perform a VBlank swap followed by a dummy PE read
- // to wait for the previous swap to become visible.  This wait is frame-
- // boundary latched, not a multi-frame hidden-clear stall.  The older v8/v10
- // model added a broad +9-frame delay whenever display-control clear bits were
- // set; Maze2D leaves those bits enabled during normal play, which throttled
- // the entire game.  Keep the conservative one-frame PE readback latency that
- // fixes mid-scan/half-sprite presentation without slowing every program.
- (void)frame_control;
- return 1;
+ memset(DispBuffer, 0, sizeof(DispBuffer));
+ memset(ZBuffer, 0, sizeof(ZBuffer));
+ memset(Texture, 0, sizeof(Texture));
 }
 
-static void ReplayLastSprites(void);
+// The part of a swap that waits for it on the chip, done at the swap or when
+// the next picture is begun before it: register writes after the swap command
+// still count for the clear.
+static void FinishSwap(void)
+{
+ if(!ClearDue)
+  return;
+ ClearDue = false;
+ DrawMode = PE[3];
+ CurDisplay = DisplayControl;
+ ClearBackBuffer(DisplayControl);
+}
 
 static void RequestBufferSwap(uint16 frame_control)
 {
- // Programs often submit sprite commands before they start the
- // buffered 3D command list.  Replay the last sprite run at swap time so
- // HUD/announcement sprites land above the just-finished Aurora geometry.
- // (An emulator aid, so its pixels are not counted as drawing time.)
+ const int bsl = (frame_control >> 1) & 3;
+ FinishSwap();
+
+ if(bsl == 2 || bsl == !FrontID)
  {
-  const uint64 slow = CntPxSlow, fast = CntPxFast;
-  ReplayLastSprites();
-  CntPxSlow = slow;
-  CntPxFast = fast;
+  // The buffers change places.  The one the chip draws into next is the one
+  // on show, which has to stay as it is until the swap: go on in a copy.
+  const int t = DrawBuffer;
+  const int shown = SwapPending ? PendingBuffer : FrontBuffer;
+  DrawBuffer = PendingBuffer;
+  PendingBuffer = t;
+  if(DrawBuffer != shown)
+   memcpy(DispBuffer[DrawBuffer], DispBuffer[shown], sizeof(DispBuffer[0]));
+  FrontID = !FrontID;
  }
- // HuC6273 buffer swaps are frame-latched.  Copy the completed draw buffer
- // into a pending display buffer immediately so software can start rendering
- // the next frame without the visible frame changing mid-scanline.
- memcpy(FrameBuffer[PendingBuffer], FrameBuffer[DrawBuffer], sizeof(FrameBuffer[DrawBuffer]));
- memcpy(FrameValid[PendingBuffer], FrameValid[DrawBuffer], sizeof(FrameValid[DrawBuffer]));
- ClearDrawBufferForNextFrame();
+ else if(!SwapPending)
+  memcpy(DispBuffer[PendingBuffer], DispBuffer[FrontBuffer], sizeof(DispBuffer[0]));
+
+ ClearDue = true;
  SwapPending = true;
  SwapPendingVsync = (frame_control & 0x0008) != 0;
  // The swap waits for the drawing issued before it.
  SwapReadyTime = HucMax(HucMax(TEFree, PEFree), HucNow());
- PELockedUntilFrame = true;
- PELockFramesRemaining = BufferSwapLockFrames(frame_control);
 }
 
 static void ApplyPendingSwap(uint64 now)
 {
- if(!SwapPending)
-  return;
- // A Vblank swap happens at the first Vblank after the drawing issued before
- // it is done.
- if(SwapPendingVsync && SwapReadyTime > now)
-  return;
-
  const int old_front = FrontBuffer;
+ FinishSwap();
  FrontBuffer = PendingBuffer;
  PendingBuffer = old_front;
+ ShowMode = DrawMode;
+ ShowDisplay = CurDisplay;
  SwapPending = false;
  SwapPendingVsync = false;
- // The buffer clear after the swap (Display control BCM) keeps the memory
- // busy before the PE can go on.  Hidden clear (HCE) does not change this
- // clear.
+ // The buffer clear after the swap keeps the memory busy before the PE can
+ // go on.  Hidden clear (HCE) does not change this clear.
  uint64 resume = HucMax(PEFree, now);
- if((DisplayControl >> 9) & 3)
-  resume += PixelCycles(0, (uint64)FB_W * FB_H);
+ if((ShowDisplay >> 9) & 3)
+  resume += PixelCycles(0, (uint64)256 * 240);
+ ClearUntil = resume;
  PEFree = resume;
  // The swap is done: Busy drops and a stalled PE carries on.
  if(PEStalled)
@@ -717,82 +670,67 @@ static void ApplyPendingSwap(uint64 now)
  }
 }
 
-static void AdvancePELockFrame(void)
+// The vertical blank begins: swaps, and the frame sync every FSC of them.
+static void VerticalBlank(uint64 now)
 {
- if(SwapPending)
-  return;  // still waiting for the swap
- if(PELockFramesRemaining)
+ const int count = (ShowDisplay & 0x3F) ? (ShowDisplay & 0x3F) : 64;
+ InterruptStatus |= INT_VBL;
+ // A Vblank swap happens at the first Vblank after the drawing issued before
+ // it is done.
+ if(SwapPending && SwapReadyTime <= now)
+  ApplyPendingSwap(now);
+ if(++FrameCount >= count)
  {
-  PELockFramesRemaining--;
-  if(!PELockFramesRemaining)
-   PELockedUntilFrame = false;
+  FrameCount = 0;
+  InterruptStatus |= INT_FSY;
+  if(ShowDisplay & DC_ASWP)
+  {
+   // Automatic swap: whatever is being drawn stops, the buffers are
+   // swapped, and the units rest until a soft restart.
+   TimingIdle();
+   if(!SwapPending)
+    RequestBufferSwap(PE[5]);
+   ApplyPendingSwap(now);
+   Halted = true;
+   PendingFIFOCountLive = 0;
+   PEStalled = false;
+   HeldPEBits = 0;
+  }
  }
- else if(!SwapPending)
-  PELockedUntilFrame = false;
 }
 
-static void CompleteDeferredPERead(void)
-{
- if(DeferredPEReadPending && !PELockedUntilFrame)
- {
-  ReadBack = PE[DeferredPEReadReg & 0xF];
-  DeferredPEReadPending = false;
-  Complete(INT_RBDONE);
- }
-}
-
-void HuC6273_FrameBoundary(void)
+// At every horizontal sync; line counts them from the vertical one.
+void HuC6273_HSync(uint32 ts, int line)
 {
 #ifdef HUC6273_TRACE
- if(TraceFP()) fprintf(TraceFP(), "FRAME\n");
+ if(line == 0 && TraceFP()) fprintf(TraceFP(), "FRAME\n");
 #endif
+ TimeNowTS = ts;
  const uint64 now = HucNow();
  TimedPost(now);
- ApplyPendingSwap(now);
- AdvancePELockFrame();
- InterruptStatus |= INT_FSY | INT_VSY | INT_VBL;
- MiscStatus |= (1 << 9) | (1 << 10);
- CompleteDeferredPERead();
+ CurLine = (uint16)line;
+ if(line == 0)
+ {
+  InterruptStatus |= INT_VSY;
+  if(!BlankSeen)
+   VerticalBlank(now);
+  BlankSeen = false;
+  ShowVTiming = VerticalTiming;
+ }
+ else
+ {
+  if(line == (ShowVTiming >> 7) && !BlankSeen)
+  {
+   BlankSeen = true;
+   VerticalBlank(now);
+  }
+  if(line == (RasterHit & 0x1FF))
+   InterruptStatus |= INT_RHIT;
+ }
+ if(SwapPending && !SwapPendingVsync && SwapReadyTime <= now)
+  ApplyPendingSwap(now);
+ InterruptStatus |= INT_HSY | INT_HBL;
  IRQChanged();
-}
-
-static MDFN_Pixel RGB444ToNative(uint16 c)
-{
- // Programs commonly use 12-bit I/C or RGB-ish constants.  Same Game's
- // early setup uses an IC mask of 0x0FFF; interpreting this as RGB444 gives a
- // useful, deterministic first approximation for flat primitive color.
- uint8 r = ((c >> 8) & 0xF) * 17;
- uint8 g = ((c >> 4) & 0xF) * 17;
- uint8 b = ((c >> 0) & 0xF) * 17;
- return (MDFN_Pixel)MAKECOLOR(r, g, b, 0xFF);
-}
-
-static MDFN_Pixel BGR444ToNative(uint16 c)
-{
- // C12M sprite programs store 12-bit source words with the
- // red component in the low nibble.  Keep the older RGB helper for primitive
- // fallback colours, but use this channel order for those direct sprites.
- uint8 r = ((c >> 0) & 0xF) * 17;
- uint8 g = ((c >> 4) & 0xF) * 17;
- uint8 b = ((c >> 8) & 0xF) * 17;
- return (MDFN_Pixel)MAKECOLOR(r, g, b, 0xFF);
-}
-
-static MDFN_Pixel BGR444ToNativeExpanded8(uint16 c)
-{
- // Some C12M sprite programs, including psxdemo's ball, use a compact
- // 0..8 intensity ramp in one BGR444 nibble.  On the hardware/S-Video capture
- // that ramp expands to the visible 12-bit display range; treating it as a
- // literal 0..15 nibble leaves only the bright center visible and makes the
- // ball look like a crooked sliver.  Expand this specific 8-level source form
- // before converting to the frontend native pixel format.
- int r = ((c >> 0) & 0xF) * 2;
- int g = ((c >> 4) & 0xF) * 2;
- int b = ((c >> 8) & 0xF) * 2;
- if(r > 15) r = 15;
- if(g > 15) g = 15;
- if(b > 15) b = 15;
- return BGR444ToNative((uint16)((b << 8) | (g << 4) | r));
 }
 
 typedef struct Vtx
@@ -925,174 +863,33 @@ static bool ReadXYZ(const uint16* cmd, size_t count, size_t* pos, Vtx* out, uint
  return true;
 }
 
-// Fill buffer: x left, y top, x right, y bottom, then
-// the pixel value and the Z value, each buffer written only when PE target
-// WBEN enables it.
-static void FillRect(int xl, int yt, int xr, int yb, MDFN_Pixel native_color, int32 z_value)
+// A filled rectangle of a D word and a Z value, each buffer written only when
+// PE target WBEN enables it.
+static void FillRect(int xl, int yt, int xr, int yb, uint16 d, uint16 z_value)
 {
  const bool write_d = (PE[1] & PE_TGT_WBEN_D) != 0;
  const bool write_z = (PE[1] & PE_TGT_WBEN_Z) != 0;
+ const uint16 mask = PE[2];
  if(xl > xr) huc_swap_int(&xl, &xr);
  if(yt > yb) huc_swap_int(&yt, &yb);
- xl = huc_max_int(0, huc_min_int(FB_W - 1, xl));
- xr = huc_max_int(0, huc_min_int(FB_W - 1, xr));
- yt = huc_max_int(0, huc_min_int(FB_H - 1, yt));
- yb = huc_max_int(0, huc_min_int(FB_H - 1, yb));
+ xl = huc_min_int(BufWidth() - 1, xl);
+ xr = huc_min_int(BufWidth() - 1, xr);
  CntPxFast += (uint64)(xr - xl + 1) * (uint64)(yb - yt + 1);
  for(int y = yt; y <= yb; y++)
   for(int x = xl; x <= xr; x++)
   {
-   const int o = y * FB_W + x;
+   const uint32 o = BufAddr(x, y);
+   uint16* p = &DispBuffer[DrawBuffer][o];
    if(write_d)
-   {
-    FrameBuffer[DrawBuffer][o] = native_color;
-    FrameValid[DrawBuffer][o] = HUC6273_PIX_DRAWN;
-   }
+    *p = (uint16)((*p & ~mask) | (d & mask));
    if(write_z)
     ZBuffer[o] = z_value;
   }
 }
 
-static inline int Edge(int ax, int ay, int bx, int by, int cx, int cy)
-{
- return (cx - ax) * (by - ay) - (cy - ay) * (bx - ax);
-}
-
 static inline int64 Edge64(int ax, int ay, int bx, int by, int cx, int cy)
 {
  return (int64)(cx - ax) * (int64)(by - ay) - (int64)(cy - ay) * (int64)(bx - ax);
-}
-
-static uint16 CompressIC(uint16 v, uint16 mask)
-{
- uint16 out = 0;
- int ob = 0;
- for(int b = 0; b < 12; b++)
-  if(mask & (1U << b))
-  {
-   if(v & (1U << b))
-    out |= (1U << ob);
-   ob++;
-  }
- return out & 0x1FF;
-}
-
-
-static uint16 DefaultI5C4IndexShaded(uint16 pix, float shade)
-{
- int intensity = (pix >> 8) & 0x1F;
- const int color = pix & 0x0F;
- if(shade < 0.0f) shade = 0.0f;
- if(shade > 1.5f) shade = 1.5f;
- float mat_shade = shade;
- if(mat_shade < 1.0f)
-  mat_shade = mat_shade * mat_shade * 0.82f;
- intensity = (int)lrintf((float)intensity * mat_shade);
- if(intensity < 0) intensity = 0;
- if(intensity > 0x1F) intensity = 0x1F;
- return (uint16)(((intensity << 4) | color) & 0x01FF);
-}
-
-static int ICIntensityBits(uint16 mask)
-{
- switch(mask & 0x0FFF)
- {
-  case 0x0FC7: return 6;
-  case 0x0F8F: return 5;
-  case 0x0F1F: return 4;
-  case 0x0E3F: return 3;
-  default:     return 0;
- }
-}
-
-static uint16 ApplyICShade(uint16 pix, float shade)
-{
- if(shade < 0.0f) shade = 0.0f;
- if(shade > 2.0f) shade = 2.0f;
-
- const uint16 mask = PE[7] ? (PE[7] & 0x0FFF) : 0x0FC7;
- const int ibits = ICIntensityBits(mask);
- if(!ibits)
-  return pix & 0x0FFF;
-
- const int ishift = 12 - ibits;
- const int imax = (1 << ibits) - 1;
- int intensity = (pix >> ishift) & imax;
-
- // The HuC6273 I/C path appears to have more visible low-end contrast than a
- // straight multiply when viewed against Same Game FX hardware capture: cyan
- // and blue cube side faces should drop clearly while front faces stay bright.
- // Keep values >= 1.0 linear, but bend sub-unity lighting darker.
- float ic_shade = shade;
- if(ic_shade < 1.0f)
-  ic_shade = ic_shade * (0.78f + 0.22f * ic_shade);
-
- intensity = (int)lrintf((float)intensity * ic_shade);
- if(intensity < 0) intensity = 0;
- if(intensity > imax) intensity = imax;
- return (uint16)((pix & ~(((uint16)imax) << ishift)) | (intensity << ishift));
-}
-
-static MDFN_Pixel ShadeNative(MDFN_Pixel c, float shade)
-{
- if(shade < 0.0f) shade = 0.0f;
- if(shade > 1.5f) shade = 1.5f;
-#if defined(WANT_16BPP)
- const int rmax = (int)(RED_MASK >> RED_SHIFT);
- const int gmax = (int)(GREEN_MASK >> GREEN_SHIFT);
- const int bmax = (int)(BLUE_MASK >> BLUE_SHIFT);
- int r = (int)(((c & RED_MASK) >> RED_SHIFT) * 255 + (rmax >> 1)) / rmax;
- int g = (int)(((c & GREEN_MASK) >> GREEN_SHIFT) * 255 + (gmax >> 1)) / gmax;
- int b = (int)(((c & BLUE_MASK) >> BLUE_SHIFT) * 255 + (bmax >> 1)) / bmax;
-#else
- int r = (int)((c >> RED_SHIFT) & 0xFF);
- int g = (int)((c >> GREEN_SHIFT) & 0xFF);
- int b = (int)((c >> BLUE_SHIFT) & 0xFF);
-#endif
- r = (int)lrintf((float)r * shade);
- g = (int)lrintf((float)g * shade);
- b = (int)lrintf((float)b * shade);
- if(r > 255) r = 255;
- if(g > 255) g = 255;
- if(b > 255) b = 255;
- return (MDFN_Pixel)MAKECOLOR(r, g, b, 0xFF);
-}
-
-
-static MDFN_Pixel ApplyNeutralPostPaletteShade(MDFN_Pixel native, float shade)
-{
- // Same Game's cursor/hand model uses a very light neutral material.  Applying
- // light only before palette compression leaves those pixels clustered at white
- // on the current approximation, losing the grey Gouraud/facet falloff visible
- // in the S-Video hardware capture.  Keep saturated cube colors on the normal
- // I/C path, but compress light neutral material after palette lookup too.
-#if defined(WANT_16BPP)
- const int rmax = (int)(RED_MASK >> RED_SHIFT);
- const int gmax = (int)(GREEN_MASK >> GREEN_SHIFT);
- const int bmax = (int)(BLUE_MASK >> BLUE_SHIFT);
- int r8 = (int)(((native & RED_MASK) >> RED_SHIFT) * 255 + (rmax >> 1)) / rmax;
- int g8 = (int)(((native & GREEN_MASK) >> GREEN_SHIFT) * 255 + (gmax >> 1)) / gmax;
- int b8 = (int)(((native & BLUE_MASK) >> BLUE_SHIFT) * 255 + (bmax >> 1)) / bmax;
-#else
- int r8 = (int)((native >> RED_SHIFT) & 0xFF);
- int g8 = (int)((native >> GREEN_SHIFT) & 0xFF);
- int b8 = (int)((native >> BLUE_SHIFT) & 0xFF);
-#endif
- int mx = huc_max_int(r8, huc_max_int(g8, b8));
- int mn = huc_min_int(r8, huc_min_int(g8, b8));
- int luma = (77 * r8 + 150 * g8 + 29 * b8) >> 8;
- int sat = mx - mn;
- if(luma < 150 || sat > 58)
-  return native;
- float s = shade;
- if(s > 1.12f) s = 1.12f;
- if(s < 0.25f) s = 0.25f;
- // Keep the light neutral hand material bright while preserving the per-facet
- // Gouraud/facet falloff.  The previous post-palette curve was too aggressive
- // and made Same Game's cursor hand look uniformly dull.
- s = 0.15f + 0.85f * s;
- if(s > 1.04f) s = 1.04f;
- return ShadeNative(native, s);
 }
 
 // The chip's lighting calculation sums ambient, diffuse
@@ -1145,66 +942,12 @@ static bool IsLightNeutralNative(MDFN_Pixel c)
 // keeps the raw factor; saturated material uses the display response.
 static float ICMaterialShade(uint16 c_word, float shade)
 {
- const uint16 mask = PE[7] ? (PE[7] & 0x0FFF) : 0x0FC7;
- const MDFN_Pixel base = FXVCE_GetPaletteNative(CompressIC(c_word & 0x0FFF, mask));
- return IsLightNeutralNative(base) ? RawLightFromResponse(shade) : shade;
+ return IsLightNeutralNative(FXVCE_GetPaletteNative(PackColour(c_word, DrawMode))) ? RawLightFromResponse(shade) : shade;
 }
 
-static MDFN_Pixel RGB444ToNativeShaded(uint16 c, float shade)
-{
- if(shade < 0.0f) shade = 0.0f;
- if(shade > 2.0f) shade = 2.0f;
- int r = (int)lrintf(((c >> 8) & 0xF) * shade);
- int g = (int)lrintf(((c >> 4) & 0xF) * shade);
- int b = (int)lrintf(((c >> 0) & 0xF) * shade);
- if(r > 15) r = 15;
- if(g > 15) g = 15;
- if(b > 15) b = 15;
- return RGB444ToNative((uint16)((r << 8) | (g << 4) | b));
-}
-
-static MDFN_Pixel ColorWordToNativeShaded(uint16 pix, float shade)
-{
- if((TE[255] & TE_CTRL_ICM) && !(PE[3] & PE_CTRL_C12M))
- {
-  const uint16 mask = PE[7] ? (PE[7] & 0x0FFF) : 0x0FC7;
-  if(TE[90] == 0x0801 && pix == TE[90])
-   // Default colour 0x0801 is an I5C4 material selector.  Apply
-   // facet lighting by moving along the authored I5C4 intensity ramp, preserving
-   // the PC-FXGA palette hue used by Bully Off's vehicle body panels.
-   return FXVCE_GetPaletteNative(DefaultI5C4IndexShaded(pix, shade));
-  const float ic_shade = ICMaterialShade(pix, shade);
-  return ApplyNeutralPostPaletteShade(FXVCE_GetPaletteNative(CompressIC(ApplyICShade(pix, ic_shade), mask)), ic_shade);
- }
- return ApplyNeutralPostPaletteShade(RGB444ToNativeShaded(pix, shade), shade);
-}
-
-// I-C colour: the 12-bit colour word holds the I field in bits
-// 11..6 and the C field in bits 5..0.  PE I-C mask selects which bits survive
-// packing to the 9-bit texel / HuC6261 palette index (CompressIC), and 9-bit
-// texels are unpacked back into those bit positions (ExpandIC).
-static uint16 ExpandIC(uint16 packed, uint16 mask)
-{
- uint16 out = 0;
- int ib = 0;
- for(int b = 0; b < 12; b++)
-  if(mask & (1U << b))
-  {
-   if(packed & (1U << ib))
-    out |= (1U << b);
-   ib++;
-  }
- return out;
-}
-
-static inline uint16 ICMask(void)
-{
- return PE[7] ? (PE[7] & 0x0FFF) : 0x0FC7;
-}
-
-// Scale the I field of a 12-bit I-C word and look the packed result up in the
-// HuC6261 palette.  The scaled intensity is formed at the precision the PE
-// I-C mask keeps (e.g. 5 bits in I5C4) and saturates at that field's maximum.
+// A colour word holds the intensity I in bits 11..6 and the colour C in bits
+// 5..0.  The scaled intensity of a texel is formed at the precision the I-C
+// mask keeps (5 bits for I5C4) and saturates at that field's maximum.
 static int ICIntensityBitsOfMask(uint16 mask)
 {
  int n = 0;
@@ -1230,30 +973,23 @@ static int ScaleIntensity(int i_src, float factor, int imax)
  return i > imax ? imax : i;
 }
 
-static MDFN_Pixel ICWordLitToNative(uint16 w12, float factor)
+static uint16 ICWordLit(uint16 w12, float factor)
 {
- const uint16 mask = ICMask();
- w12 &= 0x0FFF;
  if(factor != 1.0f)
  {
-  const int ib = ICIntensityBitsOfMask(mask);
+  const int ib = (DrawMode & PE_CTRL_C12M) ? 6 : ICIntensityBitsOfMask(PE[7]);
   const int sh = 12 - ib;
   const int imax = (1 << ib) - 1;
   const int i = ScaleIntensity((w12 >> sh) & imax, factor, imax);
-  w12 = (uint16)((w12 & ~(imax << sh)) | (i << sh));
+  w12 = (uint16)((w12 & 0x0FFF & ~(imax << sh)) | (i << sh));
  }
- return FXVCE_GetPaletteNative(CompressIC(w12, mask));
+ return w12;
 }
 
-// Untextured I-C primitive: the lit 6-bit I (vertex I x lighting factor,
-// interpolated) is truncated, then packed through the I-C mask like any
-// colour word, which keeps the mask's top I bits.
-static MDFN_Pixel ICLitColorToNative(uint16 c_word, float lit_i6)
+// An intensity of 0 to 64 as the pixel engine takes it: 6.10 fixed point.
+static inline int32 FixI(float i6)
 {
- int i6 = (int)(lit_i6 < 0.0f ? 0.0f : lit_i6);
- if(i6 > 0x3F)
-  i6 = 0x3F;
- return ICWordLitToNative((uint16)((c_word & 0x3F) | (i6 << 6)), 1.0f);
+ return !(i6 > 0.0f) ? 0 : i6 >= 64.0f ? 0xFFFF : (int32)(i6 * 1024.0f);
 }
 
 static float Fix115ToFloat(uint16 v)
@@ -1401,409 +1137,118 @@ static void ApplyFacetNormalEx(Vtx* v, float shade, float nx, float ny, float nz
  v->src_normal_valid = true;
 }
 
-static MDFN_Pixel ColorWordToNative(uint16 pix)
-{
- // I-C mode: a 12-bit colour word (bits 15..12 ignored, the
- // register is 12 bits wide) packed through the PE I-C mask to a 9-bit HuC6261
- // palette index.
- if((TE[255] & TE_CTRL_ICM) && !(PE[3] & PE_CTRL_C12M))
-  return FXVCE_GetPaletteNative(CompressIC(pix & 0x0FFF, ICMask()));
- return RGB444ToNative(pix);
-}
-
-static MDFN_Pixel TextureWordToNative(uint16 pix, float shade)
-{
- // In normal use, texture pixels are 9-bit I/C values embedded in a
- // 12-bit word according to PE IC-mask.  Lighting modulates the I component
- // before the I/C value is compressed to a VCE palette index.
- if(!(PE[3] & PE_CTRL_C12M))
- {
-  const uint16 mask = PE[7] ? (PE[7] & 0x0FFF) : 0x0FC7;
-  const float ic_shade = ICMaterialShade(pix, shade);
-  return ApplyNeutralPostPaletteShade(FXVCE_GetPaletteNative(CompressIC(ApplyICShade(pix, ic_shade), mask)), ic_shade);
- }
- return ApplyNeutralPostPaletteShade(RGB444ToNativeShaded(pix, shade), shade);
-}
-
-static uint16 ApplyI5C4IndexShade(uint16 idx, float shade)
-{
- idx &= 0x01FF;
- if(shade < 0.0f) shade = 0.0f;
- if(shade > 2.0f) shade = 2.0f;
- int intensity = (idx >> 4) & 0x1F;
- const int color = idx & 0x0F;
- float ic_shade = shade;
- if(ic_shade < 1.0f)
-  ic_shade = ic_shade * ic_shade * 0.82f;
- intensity = (int)lrintf((float)intensity * ic_shade);
- if(intensity < 0) intensity = 0;
- if(intensity > 0x1F) intensity = 0x1F;
- return (uint16)(((intensity << 4) | color) & 0x01FF);
-}
-
-static MDFN_Pixel TextureIndex9ToNative(uint16 pix, float shade)
-{
- // The unpacked window stores an already-compressed 9-bit VCE texel.  The
- // unpacked path is not a single format: entries in the high I5C4 bank are
- // material ramp entries and TLEN walks their five intensity bits before VCE
- // lookup, while low-bank decal/highlight entries are direct VCE indices and
- // must be attenuated after lookup.  Reinterpreting low-bank entries as I5C4
- // intensity values made Bully Off's body highlights muddy and over-dark.
- uint16 idx = pix & 0x01FF;
- if((TE[255] & TE_CTRL_ICM) && !(PE[3] & PE_CTRL_C12M) && (PE[3] & PE_CTRL_TLEN) && (idx & 0x0100))
-  return FXVCE_GetPaletteNative(ApplyI5C4IndexShade(idx, shade));
- return ShadeNative(FXVCE_GetPaletteNative(idx), shade);
-}
-
-static bool TextureWordIsTransparent(uint16 pix, bool zero_keyed)
-{
- // Primitive overlay textures use palette/direct colour zero as the transparent
- // key.  Some playfield texture paths use zero as an opaque texel, so the
- // rasterizer passes zero_keyed=false only for those explicit playfield draws.
- if(!zero_keyed)
-  return false;
-
- if(PE[3] & PE_CTRL_C12M)
-  return ((pix & 0x0FFF) == 0);
-
- const uint16 mask = PE[7] ? (PE[7] & 0x0FFF) : 0x0FC7;
- return CompressIC(pix, mask) == 0;
-}
-
-static bool TextureIndex9IsTransparent(uint16 pix, bool zero_keyed)
-{
- // 9-bit index sources can mark unused unpacked texels with
- // bit 15 set.  The colour payload remains in the low 9 bits.
- return (pix & 0x8000) || (zero_keyed && ((pix & 0x01FF) == 0));
-}
-
-
-static bool UseUnpackedICWordTexel(int bank, uint16 pix)
-{
- bank &= (TEX_BANKS - 1);
-
- // 9-bit index planes use bit 15 as transparency and the low 9 bits as an
- // already-compressed VCE palette index.  Do not route those through the
- // I/C compressor.
- if(pix & 0x8000)
-  return false;
-
- // In direct 12-bit colour mode the source word is already colour data, not an
- // I/C pair that should be decoded through PE[7].
- if(PE[3] & PE_CTRL_C12M)
-  return false;
-
- // If high I/C bits are actually present, this unpacked plane is a 12-bit
- // texture-word plane even though it arrived through the unpacked writer.
- if(pix & 0x7E00)
-  return true;
-
- const uint16 dc = DefaultColor();
-
- // Object textures that are authored as low-valued I/C material words can
- // also occupy the unpacked plane.  Distinguish that material state from
- // floor/car planes, which are direct 9-bit palette-index art.
- if(bank == 1 && dc == 0x0C01 && (TE[255] & TE_CTRL_ICM))
-  return true;
-
- return false;
-}
-
-static bool FetchTextureSample(int bank, uint32 o, bool unpacked_9bit, float shade, MDFN_Pixel* out, bool zero_keyed)
-{
- bank &= (TEX_BANKS - 1);
- o &= 0xFFFF;
- if(unpacked_9bit)
- {
-  if(!TextureUnpackedValid[bank][o])
-   return false;
-  const uint16 pix = TextureUnpacked[bank][o];
-  if(TextureIndex9IsTransparent(pix, zero_keyed))
-   return false;
-  if(UseUnpackedICWordTexel(bank, pix))
-   *out = TextureWordToNative(pix, shade);
-  else
-   *out = TextureIndex9ToNative(pix, shade);
- }
- else
- {
-  if(!TextureValid[bank][o])
-   return false;
-  const uint16 pix = Texture[bank][o];
-  if(TextureWordIsTransparent(pix, zero_keyed))
-   return false;
-  *out = TextureWordToNative(pix, shade);
- }
- return true;
-}
-
-static bool SampleTexture(uint16 u, uint16 v, uint16 fallback_word, float shade, MDFN_Pixel* out, bool zero_keyed)
-{
- const int tx = (int)((u + TE[86]) & (TEX_W - 1));
- const int ty = (int)((v + TE[88]) & (TEX_H - 1));
- const uint32 o = (uint32)(ty * TEX_W + tx);
- const int bank = PE[0] & (TEX_BANKS - 1);
-
- // The unpacked window holds a full 256x256 9-bit texel plane.  Programs
- // can keep command/sprite tables in the packed plane of the same bank, so
- // unpacked texture data wins when both planes contain data at the same XY.
- if(FetchTextureSample(bank, o, true, shade, out, zero_keyed))
-  return true;
- if(FetchTextureSample(bank, o, false, shade, out, zero_keyed))
-  return true;
-
- // Texture RAM is still readable even where the emulator has not observed a
- // write.  Treat unwritten texels as zero instead of substituting the current
- // primitive colour.
- (void)fallback_word;
- if(TextureIndex9IsTransparent(0, zero_keyed))
-  return false;
- *out = TextureIndex9ToNative(0, shade);
- return true;
-}
-
-
-
-
-
 static inline int SignExtendBits(uint16 v, int bits)
 {
  const int m = 1 << (bits - 1);
  return (int)((v ^ m) - m);
 }
 
-static inline int SpriteDim(uint8 v)
+// The source pixel is written when its Z is the same or nearer.  With the
+// hidden clear a pixel not yet drawn lets anything pass.
+static inline bool ZPass(uint32 o, int32 z)
 {
- return (int)v + 1;
+ return (PE[3] & PE_CTRL_ZCAT) || z >= ZBuffer[o] ||
+        ((CurDisplay & DC_HCE) && !(DispBuffer[DrawBuffer][o] & 0x3000));
 }
 
-static uint16 ReadTexBankWord(int bank, uint32 hwaddr)
+// One entry of a sprite control table: 16 words.
+static void DrawSpriteEntry(int sct_bank, uint32 sct_no)
 {
- bank &= (TEX_BANKS - 1);
- return Texture[bank][hwaddr & 0xFFFF];
-}
-
-static uint16 ReadTexBankUnpackedWord(int bank, uint32 hwaddr)
-{
- bank &= (TEX_BANKS - 1);
- return TextureUnpacked[bank][hwaddr & 0xFFFF];
-}
-
-static void WriteTexBankWord(int bank, uint32 hwaddr, uint16 v)
-{
- bank &= (TEX_BANKS - 1);
- const uint32 o = hwaddr & 0xFFFF;
- Texture[bank][o] = v;
- TextureValid[bank][o] = 1;
- if(bank == 0)
-  CommandTextureMem[o] = v;
-}
-
-static void WriteTexBankUnpackedWord(int bank, uint32 hwaddr, uint16 v)
-{
- bank &= (TEX_BANKS - 1);
- const uint32 o = hwaddr & 0xFFFF;
- TextureUnpacked[bank][o] = v;
- TextureUnpackedValid[bank][o] = 1;
-}
-
-static uint16 ReadSpriteSourceWord(int bank, int sx, int sy)
-{
- const int sb = bank & (TEX_BANKS - 1);
- sx &= 0xFF;
- sy &= 0xFF;
- const uint32 src_addr0 = (((uint32)sy << 8) | (uint32)sx) & 0xFFFF;
-
- // Programs store source art as a 9-bit
- // 256x256 plane; sprite control tables can live in the packed plane of
- // the same bank.  Keep those planes separate so sprite rows past y=127 do
- // not alias CMT/font data.
- if(TextureUnpackedValid[sb][src_addr0])
-  return TextureUnpacked[sb][src_addr0] & 0x01FF;
- if(TextureValid[sb][src_addr0])
-  return Texture[sb][src_addr0] & 0x0FFF;
- return 0;
-}
-
-static bool SpriteSourceLooks8LevelBGR(int bank, int sx0, int sy0, int sw, int sh)
-{
- int max_nibble = 0;
- if(sw <= 0 || sh <= 0 || sw > 256 || sh > 256)
-  return false;
-
- for(int y = 0; y < sh; y++)
-  for(int x = 0; x < sw; x++)
-  {
-   const uint16 p = ReadSpriteSourceWord(bank, sx0 + x, sy0 + y);
-   if(p & 0x0FF0)
-    return false;
-   const int n = p & 0xF;
-   if(n > max_nibble)
-    max_nibble = n;
-  }
-
- return max_nibble > 1 && max_nibble <= 8;
-}
-
-static MDFN_Pixel SpritePixelToNative(uint16 pix, bool direct_c12m_bgr, bool expand_8level_bgr)
-{
- if(direct_c12m_bgr)
-  return expand_8level_bgr ? BGR444ToNativeExpanded8(pix & 0x0FFF) : BGR444ToNative(pix & 0x0FFF);
-
- // Sprite sheets follow the same I/C path as texture primitives
- // when TE I-C mode is enabled.  The sprite_pcfxga sample stores source words
- // such as 0x0807 that must be compressed through PE's I/C mask before VCE
- // lookup; using pix & 0x1ff turned its white face tile into palette index 7
- // and produced a black block.  Keep direct VCE-indexed fallback for older indexed
- // samples that do not enable I-C mode.
- if((TE[255] & TE_CTRL_ICM) && !(PE[3] & PE_CTRL_C12M))
- {
-  const uint16 mask = PE[7] ? (PE[7] & 0x0FFF) : 0x0FC7;
-  if((pix & 0x0100) && (mask & 0x0FFF) == 0x0F8F)
-   return FXVCE_GetPaletteNative(pix & 0x01FF);
-  return FXVCE_GetPaletteNative(CompressIC(pix, mask));
- }
- return FXVCE_GetPaletteNative(pix & 0x1FF);
-}
-
-static void DrawSpriteEntry(int sct_bank, int sct_no)
-{
- const uint32 base = ((uint32)(sct_no & 0x7FF) * 16) & 0xFFFF;
  uint16 sct[16];
  for(int i = 0; i < 16; i++)
-  sct[i] = ReadTexBankWord(sct_bank, base + i);
+  sct[i] = ReadTableWord(sct_bank, sct_no * 32 + i * 2);
 
- const uint16 head = sct[0];
- const int fnc = (head >> 13) & 0x7;
- if(fnc == 0)
+ const int level = sct[0] >> 13;	// 1 plain, 2 with Z, 3 scaled and turned, 4 by a table
+ if(level < 1 || level > 4)
   return;
-
- // First pass: normal and normal-with-Z sprites.  This is what Maze2D uses
- // More complex zoom/rotate
- // modes still fall through to the conservative rectangle path so they at
- // least become visible instead of being silently dropped.
- const int src_bank = head & 0x1F;
- const bool hflip = (head & 0x0100) != 0;
- const bool vflip = (head & 0x0200) != 0;
  const uint16 cntl = sct[1];
- const bool zcmp = (cntl & 0x2000) != 0;
- const bool zwen = (cntl & 0x1000) != 0;
- const int z = (int)sct[6];
+ const bool hflip = (sct[0] & 0x0100) != 0, vflip = (sct[0] & 0x0200) != 0;
+ const bool zcmp = (cntl & 0x2000) != 0 && !(PE[3] & PE_CTRL_ZCAT);
+ const bool zwen = (cntl & 0x1000) && (PE[1] & PE_TGT_WBEN_Z);
+ const bool write_d = (PE[1] & PE_TGT_WBEN_D) != 0;
+ const bool ghost = !(MiscStatus & MISC_GSTD) && ((cntl & 0x4000) || (MiscStatus & MISC_FGST));
+ const uint16 flags = (cntl << 8) & 0xF000, check = (uint16)(cntl << 12);
+ const int z = level == 1 ? PE[4] : sct[6];
+ const int dx = SignExtendBits(sct[2] & 0x03FF, 10), dy = SignExtendBits(sct[3] & 0x01FF, 9);
+ const int dw = (sct[4] & 0xFF) + 1, dh = (sct[4] >> 8) + 1;
+ const int sx0 = sct[5] & 0xFF, sy0 = sct[5] >> 8;
+ const uint16 size = level >= 3 ? sct[7] : sct[4];
+ const int sw = (size & 0xFF) + 1, sh = (size >> 8) + 1;
+ const uint16* const texture = Texture[sct[0] & (TEX_BANKS - 1)];
 
- int dx = SignExtendBits(sct[2] & 0x03FF, 10);
- int dy = SignExtendBits(sct[3] & 0x01FF, 9);
- const int dw = SpriteDim(sct[4] & 0x00FF);
- const int dh = SpriteDim((sct[4] >> 8) & 0x00FF);
- const int sx0 = sct[5] & 0x00FF;
- const int sy0 = (sct[5] >> 8) & 0x00FF;
- const int encoded_sw = sct[7] & 0x00FF;
- const int encoded_sh = (sct[7] >> 8) & 0x00FF;
- const bool normal_sprite = (fnc == 1 || fnc == 2);
-
- // Simple sprites only initialise SCT words 0..5 (and word 6 for
- // normal-with-Z).  Word 7 is the source-size field used by zoom/rotate modes,
- // so treating stale word-7 contents as a normal sprite source size causes the
- // one-frame turn glitch visible in Maze2D.
- const int sw = (!normal_sprite && sct[7]) ? SpriteDim(encoded_sw) : dw;
- const int sh = (!normal_sprite && sct[7]) ? SpriteDim(encoded_sh) : dh;
-
- // Programs define normal sprites entirely by the
- // display/source positions and the display size.  Do not apply the previous
- // field-height doubling hack here; it turns psxdemo's 16x16 ball into a
- // skewed smear and is not part of the simple-sprite SCT layout.
- // C12M is texture storage width here, not an automatic direct-RGB display
- // mode.  The supplied psxdemo and Maze2D sprites both rely on the VCE
- // indexed/I-C palette path for final colours.
- const bool direct_c12m_bgr = false;
- const bool expand_8level_bgr = direct_c12m_bgr && SpriteSourceLooks8LevelBGR(src_bank, sx0, sy0, sw, sh);
- const int render_dh = dh;
- // Word 1 bit 14 is PDD: pixel draw disable.
- // Respect it so collision/flag-only SCTs do not leave visible garbage.
- if(cntl & 0x4000)
-  return;
-
- int clip_l = SPWindowX[0] & 0x1FF;
- int clip_t = SPWindowY[0] & 0x1FF;
- int clip_r = SPWindowX[1] & 0x1FF;
- int clip_b = SPWindowY[1] & 0x1FF;
- if(clip_r <= clip_l) { clip_l = 0; clip_r = FB_W - 1; }
- if(clip_b <= clip_t) { clip_t = 0; clip_b = FB_H - 1; }
- clip_l = huc_max_int(0, huc_min_int(FB_W - 1, clip_l));
- clip_r = huc_max_int(0, huc_min_int(FB_W - 1, clip_r));
- clip_t = huc_max_int(0, huc_min_int(FB_H - 1, clip_t));
- clip_b = huc_max_int(0, huc_min_int(FB_H - 1, clip_b));
-
- for(int oy = 0; oy < render_dh; oy++)
+ // Where the scan of the source is, in 1/256 texels, and its step; a texel is
+ // read at its middle.  Each line starts a step at right angles further on,
+ // or where the table says.
+ int32 u = 0x80, v = 0x80;
+ int32 su = 0x100, sv = 0;
+ if(level == 3)
  {
-  const int py = dy + oy;
-  if(py < clip_t || py > clip_b)
-   continue;
-  int sy = sy0 + ((oy * sh) / render_dh);
-  if(vflip) sy = sy0 + (sh - 1) - ((oy * sh) / render_dh);
-  sy &= 0xFF;
-
-  for(int ox = 0; ox < dw; ox++)
-  {
-   const int px = dx + ox;
-   if(px < clip_l || px > clip_r)
-    continue;
-   int sx = sx0 + ((ox * sw) / dw);
-   if(hflip) sx = sx0 + (sw - 1) - ((ox * sw) / dw);
-   sx &= 0xFF;
-
-   if(zcmp) CntPxSlow++; else CntPxFast++;
-   const uint16 pix = ReadSpriteSourceWord(src_bank, sx, sy);
-   // Indexed art reserves index 0/1 for background/transparent
-   // pixels.  Direct C12M sprites only key zero; value 1 is a valid low
-   // intensity direct-colour texel.
-   if(pix == 0 || (!direct_c12m_bgr && pix == 1))
-    continue;
-
-   const int o = py * FB_W + px;
-   // ZCMP (SCT word 1 bit 13): the pixel is drawn when the
-   // sprite Z is equal to or greater than the Z buffer value.
-   if(zcmp && !(PE[3] & PE_CTRL_ZCAT) && FrameValid[DrawBuffer][o] &&
-      z < ZBuffer[o])
-    continue;
-   FrameBuffer[DrawBuffer][o] = SpritePixelToNative(pix, direct_c12m_bgr, expand_8level_bgr);
-   FrameValid[DrawBuffer][o] = HUC6273_PIX_DRAWN;
-   if(zwen || fnc == 2)
-    ZBuffer[o] = z;
-   else if(!zcmp)
-    ZBuffer[o] = 0x7FFFFFFF;
-  }
+  u += S16(sct[8]) * 256;
+  v += S16(sct[9]) * 256;
+  su = S16(sct[10]);
+  sv = S16(sct[11]);
  }
-}
 
-static void ExecuteSpritesRange(uint16 sct_address, uint16 sprite_control)
-{
- const int sct_bank = (sct_address >> 3) & 0x1F;
- const int sct_start = ((sct_address & 0x0007) << 8) | ((sprite_control >> 8) & 0x00FF);
- int count = ((sct_address >> 8) & 0x0007) << 8;
- count |= sprite_control & 0x00FF;
- if(count == 0)
-  count = 2048;
- if(count > 2048)
-  count = 2048;
- for(int i = 0; i < count; i++)
-  DrawSpriteEntry(sct_bank, (sct_start + i) & 0x7FF);
-}
+ const int clip_l = SPWindowX[0] & 0x1FF, clip_r = huc_min_int(SPWindowX[1] & 0x1FF, BufWidth() - 1);
+ const int clip_t = SPWindowY[0] & 0xFF, clip_b = huc_min_int(SPWindowY[1] & 0xFF, BufHeight() - 1);
 
-static void ReplayLastSprites(void)
-{
- if(!LastSpriteValid || ReplayingSprites)
-  return;
- ReplayingSprites = true;
- ExecuteSpritesRange(LastSpriteSCTAddress, LastSpriteControl);
- ReplayingSprites = false;
+ for(int oy = 0; oy < dh; oy++)
+ {
+  if(level == 4)
+  {
+   const uint32 t = sct[13] + oy * 8;
+   u = 0x80 + S16(ReadTableWord(sct[12], t)) * 256;
+   v = 0x80 + S16(ReadTableWord(sct[12], t + 2)) * 256;
+   su = S16(ReadTableWord(sct[12], t + 4));
+   sv = S16(ReadTableWord(sct[12], t + 6));
+  }
+  const int py = dy + (vflip ? dh - 1 - oy : oy);
+  if(py >= clip_t && py <= clip_b)
+   for(int ox = 0; ox < dw; ox++)
+   {
+    const int px = dx + (hflip ? dw - 1 - ox : ox);
+    if(px < clip_l || px > clip_r)
+     continue;
+    if(cntl & 0x2000) CntPxSlow++; else CntPxFast++;
+    const int32 tu = (u + su * ox) >> 8, tv = (v + sv * ox) >> 8;
+    if(tu < 0 || tu >= sw || tv < 0 || tv >= sh)
+     continue;
+    const uint16 t9 = texture[(((sy0 + tv) & 0xFF) << 8) | ((sx0 + tu) & 0xFF)];
+    if(t9 == 0)
+     continue;
+    const uint32 o = BufAddr(px, py);
+    if(zcmp && !ZPass(o, z))
+     continue;
+    uint16* const p = &DispBuffer[DrawBuffer][o];
+    const uint16 old = *p;
+    // Collision: which of the flags asked for were there already.
+    if(cntl & 0x8000)
+     CDResult[(cntl >> 10) & 1] |= (uint16)(((old & check) >> 12) << (((cntl >> 8) & 3) * 4));
+    if(write_d)
+    {
+     const uint16 d = (uint16)((old & 0xF000) | flags | (ghost ? (old & 0x0FFF) : UnpackColour(t9)));
+     *p = (uint16)((old & ~PE[2]) | (d & PE[2]));
+    }
+    if(zwen)
+     ZBuffer[o] = (uint16)z;
+   }
+  u -= sv;
+  v += su;
+ }
 }
 
 static void ExecuteSprites(void)
 {
- LastSpriteSCTAddress = SCTAddress;
- LastSpriteControl = SpriteControl;
- LastSpriteValid = true;
- ExecuteSpritesRange(SCTAddress, SpriteControl);
+ const int bank = (SCTAddress >> 3) & 0x1F;
+ const uint32 first = ((SCTAddress & 7u) << 8) | (SpriteControl >> 8);
+ int count = (SCTAddress & 0x0700) | (SpriteControl & 0xFF);
+ if(count == 0)
+  count = 2048;
+ if(SwapPending && SwapPendingVsync)
+  PEStalled = true;
+ FinishSwap();
+ for(int i = 0; i < count; i++)
+  DrawSpriteEntry(bank, first + i);
 }
 
 static void GetTEWindowClip(int* clip_l, int* clip_t, int* clip_r, int* clip_b)
@@ -1811,14 +1256,14 @@ static void GetTEWindowClip(int* clip_l, int* clip_t, int* clip_r, int* clip_b)
  // The clip window is inclusive (left, top, right,
  // bottom); right < left or bottom < top leaves nothing drawable.
  int l = TE[65] & 0x1FF;
- int t = TE[67] & 0x1FF;
+ int t = TE[67] & 0xFF;
  int r = TE[69] & 0x1FF;
- int b = TE[71] & 0x1FF;
+ int b = TE[71] & 0xFF;
 
- *clip_l = huc_max_int(0, huc_min_int(FB_W - 1, l));
- *clip_r = huc_max_int(0, huc_min_int(FB_W - 1, r));
- *clip_t = huc_max_int(0, huc_min_int(FB_H - 1, t));
- *clip_b = huc_max_int(0, huc_min_int(FB_H - 1, b));
+ *clip_l = huc_min_int(BufWidth() - 1, l);
+ *clip_r = huc_min_int(BufWidth() - 1, r);
+ *clip_t = huc_min_int(BufHeight() - 1, t);
+ *clip_b = huc_min_int(BufHeight() - 1, b);
 }
 
 // ---------------------------------------------------------------------------
@@ -1904,12 +1349,81 @@ static uint16 FetchTexel9(float uf, float vf)
  const int tx = ((int)floorf(uf) + (int)TE[86]) & (TEX_W - 1);
  const int ty = ((int)floorf(vf) + (int)TE[88]) & (TEX_H - 1);
  const uint32 o = (uint32)(ty * TEX_W + tx);
- const int bank = PE[0] & (TEX_BANKS - 1);
- if(TextureUnpackedValid[bank][o])
-  return TextureUnpacked[bank][o] & 0x01FF;
- if(TextureValid[bank][o])
-  return Texture[bank][o] & 0x01FF;
- return 0;
+ return Texture[PE[0] & (TEX_BANKS - 1)][o];
+}
+
+// The 3D primitives' mesh: a 4 x 4 pattern says which pixels are drawn.
+static inline bool MeshDraws(int x, int y)
+{
+ return (TE[255] & TE_CTRL_MSH) || ((TE[73] >> (((y & 3) << 2) | (x & 3))) & 1);
+}
+
+// A texel, lit as PE control says.  False when it is 0, which leaves the
+// pixel and its Z as they are.  *i10 holds the primitive's own intensity.
+static bool Texel(float uf, float vf, float shade, uint16* c12, int32* i10)
+{
+ const uint16 t9 = FetchTexel9(uf, vf);
+ if(t9 == 0)
+  return false;
+ uint16 w = UnpackColour(t9);
+ int32 i = ((w >> 6) & 0x3F) << 10;
+ if((TE[255] & TE_CTRL_ICM) && (PE[3] & PE_CTRL_TLEN))
+ {
+  if(PE[3] & PE_CTRL_TLM)
+   i = *i10;	// the primitive's intensity in place of the texel's
+  else if(PE[3] & PE_CTRL_FOG)
+   i = FixI((float)((w >> 6) & 0x3F) * shade);	// whole, for the dither below
+  else
+  {
+   w = ICWordLit(w, shade);
+   i = ((w >> 6) & 0x3F) << 10;
+  }
+ }
+ *c12 = w;
+ *i10 = i;
+ return true;
+}
+
+// The end of the pixel engine for 3D primitives: shadow, flash, fog and
+// dither, then the writes.  i10 is the intensity in 6.10 fixed point, the
+// same scale as Z has for fog: farther than the far end adds nothing, the
+// near end a whole range.
+static void Draw3DPixel(uint32 o, uint16 c12, int32 i10, int32 z)
+{
+ if(PE[1] & PE_TGT_WBEN_D)
+ {
+  const uint16 control = PE[3];
+  uint16* const p = &DispBuffer[DrawBuffer][o];
+  const uint16 old = *p;
+  if((control & PE_CTRL_SDW) && (TE[255] & TE_CTRL_ICM))
+  {
+   // Shadow: what is there already gets darker, or brighter.
+   const int shift = (control & PE_CTRL_SSFT) ? 2 : 1;
+   const int i = (old >> 6) & 0x3F;
+   c12 = WithI(old, (control & PE_CTRL_RSDW) ? i << shift : i >> shift);
+  }
+  else
+  {
+   if(control & PE_CTRL_FLSHI)
+    i10 = ((PE[8] >> 6) & 0x3F) << 10;
+   if(control & PE_CTRL_FLSHC)
+    c12 = PE[8];
+   if((control & PE_CTRL_FOG) && (TE[255] & TE_CTRL_ICM))
+   {
+    // The dither is the random number the program keeps in bits 15..13 of
+    // the display buffer.  How it is scaled is not known: here it covers one
+    // step of the intensity that the I-C mask keeps.
+    int32 add = (control & PE_CTRL_FWOZ) ? 0 : z;
+    if(!(control & PE_CTRL_DZD))
+     add += (old >> 13) << (7 + 6 - ((DrawMode & PE_CTRL_C12M) ? 6 : ICIntensityBitsOfMask(PE[7])));
+    i10 += (control & PE_CTRL_RFOG) ? -add : add;
+   }
+   c12 = WithI(c12, i10 < 0 ? 0 : i10 >> 10);
+  }
+  *p = (uint16)((old & ~PE[2]) | ((0xF000 | c12) & PE[2]));
+ }
+ if(PE[1] & PE_TGT_WBEN_Z)
+  ZBuffer[o] = (uint16)z;
 }
 
 static void RasterTriangle(const Vtx* pa, const Vtx* pb, const Vtx* pc, bool textured)
@@ -1927,9 +1441,9 @@ static void RasterTriangle(const Vtx* pa, const Vtx* pb, const Vtx* pc, bool tex
   return;
 
  int minx = huc_max_int(0, (huc_min_int(ax, huc_min_int(bx, cx)) - (sp_one >> 1)) >> sp_shift);
- int maxx = huc_min_int(FB_W - 1, (huc_max_int(ax, huc_max_int(bx, cx)) + (sp_one >> 1) + sp_one - 1) >> sp_shift);
+ int maxx = huc_min_int(BufWidth() - 1, (huc_max_int(ax, huc_max_int(bx, cx)) + (sp_one >> 1) + sp_one - 1) >> sp_shift);
  int miny = huc_max_int(0, (huc_min_int(ay, huc_min_int(by, cy)) - (sp_one >> 1)) >> sp_shift);
- int maxy = huc_min_int(FB_H - 1, (huc_max_int(ay, huc_max_int(by, cy)) + (sp_one >> 1) + sp_one - 1) >> sp_shift);
+ int maxy = huc_min_int(BufHeight() - 1, (huc_max_int(ay, huc_max_int(by, cy)) + (sp_one >> 1) + sp_one - 1) >> sp_shift);
  int clip_l, clip_t, clip_r, clip_b;
  GetTEWindowClip(&clip_l, &clip_t, &clip_r, &clip_b);
  minx = huc_max_int(minx, clip_l);
@@ -1944,8 +1458,6 @@ static void RasterTriangle(const Vtx* pa, const Vtx* pb, const Vtx* pc, bool tex
  const uint16 ca = a.color;
  const uint16 cb = b.color;
  const uint16 cc = c.color;
- const bool write_d = (PE[1] & PE_TGT_WBEN_D) != 0;
- const bool write_z = (PE[1] & PE_TGT_WBEN_Z) != 0;
  const float inv_area = 1.0f / (float)area64;
  // Drawing time: Z-compared or texture-mapped pixels are the slow kind.
  uint64* const px_count = (textured || !(PE[3] & PE_CTRL_ZCAT)) ? &CntPxSlow : &CntPxFast;
@@ -1953,7 +1465,7 @@ static void RasterTriangle(const Vtx* pa, const Vtx* pb, const Vtx* pc, bool tex
  // coordinates; perspective correction is an
  // assumption carried over from the existing standard path.
  const float iwa = 1.0f / a.cw, iwb = 1.0f / b.cw, iwc = 1.0f / c.cw;
- const bool ic_mode = (TE[255] & TE_CTRL_ICM) && !(PE[3] & PE_CTRL_C12M);
+ const bool ic_mode = (TE[255] & TE_CTRL_ICM) != 0;
  // Lit I (6-bit field scale) per vertex: colour-word I x lighting factor.
  const float lit_ia = (float)((ca >> 6) & 0x3F) * ICMaterialShade(ca, a.shade);
  const float lit_ib = (float)((cb >> 6) & 0x3F) * ICMaterialShade(cb, b.shade);
@@ -1975,92 +1487,35 @@ static void RasterTriangle(const Vtx* pa, const Vtx* pb, const Vtx* pc, bool tex
    const float fb = w1 * inv_area;
    const float fc = w2 * inv_area;
 
-   const int o = y * FB_W + x;
+   if(!MeshDraws(x, y))
+    continue;
+   const uint32 o = BufAddr(x, y);
    // zs is affine in screen space, so it interpolates linearly.
    const int32 zi = (int32)lrintf(a.zi * fa + b.zi * fb + c.zi * fc);
    // The source pixel is written when Zd <= Zs.
-   if(!(PE[3] & PE_CTRL_ZCAT) && FrameValid[DrawBuffer][o] && zi < ZBuffer[o])
+   if(!ZPass(o, zi))
     continue;
 
-   const float shade = a.shade * fa + b.shade * fb + c.shade * fc;
-   MDFN_Pixel color;
-   if(ic_mode)
+   // I is interpolated from the vertices (after lighting); C is taken from
+   // the last vertex of the triangle.  I and the lighting factor are
+   // interpolated as the first vertex's value plus weighted differences, so a
+   // value that is the same at all three vertices comes out exactly; the
+   // truncation of I would otherwise drop a whole level on a rounding error.
+   // Without I-C mode the last vertex's colour is used for the whole triangle.
+   const float lit_i = lit_ia + (lit_ib - lit_ia) * fb + (lit_ic - lit_ia) * fc;
+   uint16 c12 = cc;
+   int32 i10 = ic_mode ? FixI(lit_i) : ((cc >> 6) & 0x3F) << 10;
+   if(textured)
    {
-    // I is interpolated from the vertices (after lighting);
-    // C is taken from the last vertex of the triangle.  I and the lighting
-    // factor are interpolated as the first vertex's value plus weighted
-    // differences, so a value that is the same at all three vertices comes
-    // out exactly; the truncation of I would otherwise drop a whole level on
-    // a rounding error.
-    const float lit_i = lit_ia + (lit_ib - lit_ia) * fb + (lit_ic - lit_ia) * fc;
-    const float shade_ic = a.shade + (b.shade - a.shade) * fb + (c.shade - a.shade) * fc;
-    if(textured)
-    {
-     const float pa_ = fa * iwa, pb_ = fb * iwb, pc_ = fc * iwc;
-     const float denom = pa_ + pb_ + pc_;
-     float uf, vf;
-     if(fabsf(denom) > 1.0e-12f)
-     {
-      uf = (a.u * pa_ + b.u * pb_ + c.u * pc_) / denom;
-      vf = (a.v * pa_ + b.v * pb_ + c.v * pc_) / denom;
-     }
-     else
-     {
-      uf = a.u * fa + b.u * fb + c.u * fc;
-      vf = a.v * fa + b.v * fb + c.v * fc;
-     }
-     const uint16 t9 = FetchTexel9(uf, vf);
-     // A texel with C == 0 and I == 0 leaves colour and Z unchanged.
-     if(t9 == 0)
-      continue;
-     uint16 w12 = ExpandIC(t9, ICMask());
-     float factor = 1.0f;
-     if(PE[3] & PE_CTRL_TLEN)
-     {
-      if(PE[3] & PE_CTRL_TLM)
-      {
-       // TLM=1: the I component comes from the rasteriser (lit primitive I).
-       int i6 = (int)lit_i;
-       if(i6 < 0) i6 = 0;
-       if(i6 > 0x3F) i6 = 0x3F;
-       w12 = (uint16)((w12 & 0x3F) | (i6 << 6));
-      }
-      else
-       factor = shade_ic;
-     }
-     color = ICWordLitToNative(w12, factor);
-    }
-    else
-    {
-     // Interpolated lit I applied to the last vertex's C field.
-     color = ICLitColorToNative(cc, lit_i);
-    }
+    const float pa_ = fa * iwa, pb_ = fb * iwb, pc_ = fc * iwc;
+    const float denom = pa_ + pb_ + pc_;
+    const bool persp = fabsf(denom) > 1.0e-12f;
+    const float uf = persp ? (a.u * pa_ + b.u * pb_ + c.u * pc_) / denom : a.u * fa + b.u * fb + c.u * fc;
+    const float vf = persp ? (a.v * pa_ + b.v * pb_ + c.v * pc_) / denom : a.v * fa + b.v * fb + c.v * fc;
+    if(!Texel(uf, vf, a.shade + (b.shade - a.shade) * fb + (c.shade - a.shade) * fc, &c12, &i10))
+     continue;
    }
-   else
-   {
-    // Index colour mode: the complete colour code of the last
-    // vertex is used for the whole primitive.
-    const uint16 base_word = (uint16)(cc & 0x0FFF);
-    if(textured)
-    {
-     const float pa_ = fa * iwa, pb_ = fb * iwb, pc_ = fc * iwc;
-     const float denom = pa_ + pb_ + pc_;
-     const float uf = fabsf(denom) > 1.0e-12f ? (a.u * pa_ + b.u * pb_ + c.u * pc_) / denom : a.u * fa + b.u * fb + c.u * fc;
-     const float vf = fabsf(denom) > 1.0e-12f ? (a.v * pa_ + b.v * pb_ + c.v * pc_) / denom : a.v * fa + b.v * fb + c.v * fc;
-     if(!SampleTexture((uint16)(int)floorf(uf), (uint16)(int)floorf(vf), base_word, shade, &color, true))
-      continue;
-    }
-    else
-     color = ColorWordToNativeShaded(base_word, shade);
-   }
-
-   if(write_d)
-   {
-    FrameBuffer[DrawBuffer][o] = color;
-    FrameValid[DrawBuffer][o] = HUC6273_PIX_DRAWN;
-   }
-   if(write_z)
-    ZBuffer[o] = zi;
+   Draw3DPixel(o, c12, i10, zi);
   }
 }
 
@@ -2092,22 +1547,8 @@ static void DrawCoincidentLine(const Vtx* f, const Vtx* last, const Vtx* p, cons
 {
  const uint16 cf = f->color;
  const uint16 cl = last->color;
- const bool ic_mode = (TE[255] & TE_CTRL_ICM) && !(PE[3] & PE_CTRL_C12M);
+ const bool ic_mode = (TE[255] & TE_CTRL_ICM) != 0;
  const float lit_i = (float)((cf >> 6) & 0x3F) * ICMaterialShade(cf, f->shade);
- const uint16 base_word = (uint16)(cl & 0x0FFF);
- MDFN_Pixel flat = 0;
-
- // Untextured: one colour for the whole line.  I and the lighting factor come
- // from the first vertex; C (I-C mode) or the colour word (index mode) from
- // the last.
- if(!textured)
- {
-  if(ic_mode)
-   flat = ICLitColorToNative(cl, lit_i);
-  else
-   flat = ColorWordToNativeShaded(base_word, f->shade);
- }
-
  const int32 zi = f->zi;
  const float iwp = 1.0f / p->cw, iwq = 1.0f / q->cw;
  int clip_l, clip_t, clip_r, clip_b;
@@ -2123,55 +1564,23 @@ static void DrawCoincidentLine(const Vtx* f, const Vtx* last, const Vtx* p, cons
  {
   if(x >= clip_l && x <= clip_r && y >= clip_t && y <= clip_b)
   {
-   const int o = y * FB_W + x;
+   const uint32 o = BufAddr(x, y);
    if(textured || !(PE[3] & PE_CTRL_ZCAT)) CntPxSlow++; else CntPxFast++;
-   if((PE[3] & PE_CTRL_ZCAT) || !FrameValid[DrawBuffer][o] || zi >= ZBuffer[o])
+   if(MeshDraws(x, y) && ZPass(o, zi))
    {
-    MDFN_Pixel color = flat;
+    // I and the lighting factor come from the first vertex, C (I-C mode) or
+    // the whole colour (index mode) from the last.
+    uint16 c12 = cl;
+    int32 i10 = ic_mode ? FixI(lit_i) : ((cl >> 6) & 0x3F) << 10;
     bool draw = true;
     if(textured)
     {
      const float t = steps ? (float)k / (float)steps : 0.0f;
      const float wp = (1.0f - t) * iwp, wq = t * iwq;
-     const float uf = (p->u * wp + q->u * wq) / (wp + wq);
-     const float vf = (p->v * wp + q->v * wq) / (wp + wq);
-     if(ic_mode)
-     {
-      const uint16 t9 = FetchTexel9(uf, vf);
-      if(t9 == 0)
-       draw = false;
-      else
-      {
-       uint16 w12 = ExpandIC(t9, ICMask());
-       float factor = 1.0f;
-       if(PE[3] & PE_CTRL_TLEN)
-       {
-        if(PE[3] & PE_CTRL_TLM)
-        {
-         int i6 = (int)lit_i;
-         if(i6 < 0) i6 = 0;
-         if(i6 > 0x3F) i6 = 0x3F;
-         w12 = (uint16)((w12 & 0x3F) | (i6 << 6));
-        }
-        else
-         factor = f->shade;
-       }
-       color = ICWordLitToNative(w12, factor);
-      }
-     }
-     else
-      draw = SampleTexture((uint16)(int)floorf(uf), (uint16)(int)floorf(vf), base_word, f->shade, &color, true);
+     draw = Texel((p->u * wp + q->u * wq) / (wp + wq), (p->v * wp + q->v * wq) / (wp + wq), f->shade, &c12, &i10);
     }
     if(draw)
-    {
-     if(PE[1] & PE_TGT_WBEN_D)
-     {
-      FrameBuffer[DrawBuffer][o] = color;
-      FrameValid[DrawBuffer][o] = HUC6273_PIX_DRAWN;
-     }
-     if(PE[1] & PE_TGT_WBEN_Z)
-      ZBuffer[o] = zi;
-    }
+     Draw3DPixel(o, c12, i10, zi);
    }
   }
   if(x == x1 && y == y1)
@@ -2264,9 +1673,7 @@ static void RasterLine3D(const Vtx* p, const Vtx* q)
 {
  int clip_l, clip_t, clip_r, clip_b;
  GetTEWindowClip(&clip_l, &clip_t, &clip_r, &clip_b);
- const bool ic_mode = (TE[255] & TE_CTRL_ICM) && !(PE[3] & PE_CTRL_C12M);
- const bool write_d = (PE[1] & PE_TGT_WBEN_D) != 0;
- const bool write_z = (PE[1] & PE_TGT_WBEN_Z) != 0;
+ const bool ic_mode = (TE[255] & TE_CTRL_ICM) != 0;
  const uint16 cl = q->color;
  const float lit_p = (float)((p->color >> 6) & 0x3F) * ICMaterialShade(p->color, p->shade);
  const float lit_q = (float)((cl >> 6) & 0x3F) * ICMaterialShade(cl, q->shade);
@@ -2282,25 +1689,12 @@ static void RasterLine3D(const Vtx* p, const Vtx* q)
   if(x >= clip_l && x <= clip_r && y >= clip_t && y <= clip_b)
   {
    const float t = steps ? (float)k / (float)steps : 0.0f;
-   const int o = y * FB_W + x;
+   const uint32 o = BufAddr(x, y);
    // zs is affine in screen space.
    const int32 zi = (int32)lrintf((float)p->zi + (float)(q->zi - p->zi) * t);
    if(!(PE[3] & PE_CTRL_ZCAT)) CntPxSlow++; else CntPxFast++;
-   if((PE[3] & PE_CTRL_ZCAT) || !FrameValid[DrawBuffer][o] || zi >= ZBuffer[o])
-   {
-    MDFN_Pixel color;
-    if(ic_mode)
-     color = ICLitColorToNative(cl, lit_p + (lit_q - lit_p) * t);
-    else
-     color = ColorWordToNativeShaded((uint16)(cl & 0x0FFF), p->shade + (q->shade - p->shade) * t);
-    if(write_d)
-    {
-     FrameBuffer[DrawBuffer][o] = color;
-     FrameValid[DrawBuffer][o] = HUC6273_PIX_DRAWN;
-    }
-    if(write_z)
-     ZBuffer[o] = zi;
-   }
+   if(MeshDraws(x, y) && ZPass(o, zi))
+    Draw3DPixel(o, cl, ic_mode ? FixI(lit_p + (lit_q - lit_p) * t) : ((cl >> 6) & 0x3F) << 10, zi);
   }
   if(x == x1 && y == y1)
    break;
@@ -2429,102 +1823,59 @@ static void DoWriteTE(uint8 option, const uint16* body, size_t n)
 static void DoWritePE(uint8 option, const uint16* body, size_t n)
 {
  if(n)
-  PE[option & 0xF] = body[0];
-
-
- if((option & 0xF) == 5 && n)
  {
   const uint16 v = body[0];
-  // Software normally requests swap/VSync through frame control.  Use the
-  // SWP bits loosely; hidden-clear is handled by explicit fill/clear
-  // commands to avoid erasing still-pending geometry.
-  // SWP (bit 0) swaps; BSL[1..0] (bits 2..1) = 11
-  // means "do not switch buffers", which makes the write a dummy swap.
-  // BSL 00/01 (make buffer 0/1 the front one) are treated as a swap.
-  if((v & 0x0001) && ((v >> 1) & 3) != 3)
+  PE[option] = option == 3 ? (v & ~PE_CTRL_PES) : v;
+  if(option == 7)
+   BuildICTables();
+  // SWP (bit 0) swaps, as BSL (bits 2..1) says: 00 and 01 put that buffer in
+  // front, 10 exchanges them, 11 does nothing.
+  if(option == 5 && (v & 0x0001) && ((v >> 1) & 3) != 3)
    RequestBufferSwap(v);
-  else if(SwapPending)
-   PELockedUntilFrame = true;
-  Complete(INT_PESYNC);
  }
- else
-  Complete(INT_PESYNC);
+ Complete(INT_PESYNC);
 }
 
+// Option 0: one Z for all, the rectangle, pixels.  Option 1: the rectangle,
+// texels for the texture memory.  Option 2: the rectangle, pairs of pixel and Z.
 static void DoPutImage(uint8 option, const uint16* body, size_t n)
 {
- if(option == 1 && n >= 4)
+ const uint16 default_z = body[0];
+ const size_t step = option == 2 ? 2 : 1;
+ if(option == 0 && n)
  {
-  int xl = S16(body[0]), yt = S16(body[1]), xr = S16(body[2]), yb = S16(body[3]);
+  body++;
+  n--;
+ }
+ if(option <= 2 && n >= 4)
+ {
+  const bool write_d = (PE[1] & PE_TGT_WBEN_D) != 0;
+  const bool write_z = (PE[1] & PE_TGT_WBEN_Z) != 0;
+  uint16* const texture = Texture[PE[0] & (TEX_BANKS - 1)];
+  int xl = body[0] & 0x1FF, yt = body[1] & 0xFF, xr = body[2] & 0x1FF, yb = body[3] & 0xFF;
   if(xl > xr) huc_swap_int(&xl, &xr);
   if(yt > yb) huc_swap_int(&yt, &yb);
   size_t p = 4;
-  for(int y = yt; y <= yb && p < n; y++)
-   for(int x = xl; x <= xr && p < n; x++, p++)
-    if(x >= 0 && x < TEX_W && y >= 0 && y < TEX_H)
+  for(int y = yt; y <= yb && p + step <= n; y++)
+   for(int x = xl; x <= xr && p + step <= n; x++, p += step)
+   {
+    if(x >= BufWidth())
+     continue;
+    const uint32 o = BufAddr(x, y);
+    if(option == 1)
     {
-     int o = y * TEX_W + x;
-     const int bank = PE[0] & (TEX_BANKS - 1);
-     Texture[bank][o] = body[p];
-     TextureValid[bank][o] = 1;
-     // Put image to texture buffer stores a 9-bit texel; in I-C
-     // mode (C12M=0) the hardware packs the 12-bit colour through the PE I-C
-     // mask.  Mirror that into the 9-bit texel view the rasteriser samples.
-     TextureUnpacked[bank][o] = (PE[3] & PE_CTRL_C12M) ? (uint16)(body[p] & 0x01FF) : CompressIC(body[p], ICMask());
-     TextureUnpackedValid[bank][o] = 1;
+     texture[o] = PackColour(body[p], DrawMode);
+     continue;
     }
-  CntPxFast += p - 4;
- }
- else if(option == 0 && n >= 5)
- {
-  // Default Z, x left, y top, x right, y bottom, then
-  // pixel data; the default Z is written to the Z buffer over the same
-  // rectangle.  PE target WBEN gates each buffer.
-  const bool write_d = (PE[1] & PE_TGT_WBEN_D) != 0;
-  const bool write_z = (PE[1] & PE_TGT_WBEN_Z) != 0;
-  const int32 z = (int32)body[0];
-  size_t p = 5;
-  int xl = S16(body[1]), yt = S16(body[2]), xr = S16(body[3]), yb = S16(body[4]);
-  if(xl > xr) huc_swap_int(&xl, &xr);
-  if(yt > yb) huc_swap_int(&yt, &yb);
-  for(int y = yt; y <= yb && p < n; y++)
-   for(int x = xl; x <= xr && p < n; x++, p++)
-    if(x >= 0 && x < FB_W && y >= 0 && y < FB_H)
+    if(write_d)
     {
-     int o = y * FB_W + x;
-     if(write_d)
-     {
-      FrameBuffer[DrawBuffer][o] = ColorWordToNative(body[p]);
-      FrameValid[DrawBuffer][o] = HUC6273_PIX_DRAWN;
-     }
-     if(write_z)
-      ZBuffer[o] = z;
+     uint16* const d = &DispBuffer[DrawBuffer][o];
+     *d = (uint16)((*d & ~PE[2]) | (body[p] & PE[2]));
     }
-  CntPxFast += p - 5;
- }
- else if(option == 2 && n >= 4)
- {
-  // Rectangle, then (pixel, Z) pairs.
-  const bool write_d = (PE[1] & PE_TGT_WBEN_D) != 0;
-  const bool write_z = (PE[1] & PE_TGT_WBEN_Z) != 0;
-  size_t p = 4;
-  int xl = S16(body[0]), yt = S16(body[1]), xr = S16(body[2]), yb = S16(body[3]);
-  if(xl > xr) huc_swap_int(&xl, &xr);
-  if(yt > yb) huc_swap_int(&yt, &yb);
-  for(int y = yt; y <= yb && p + 1 < n; y++)
-   for(int x = xl; x <= xr && p + 1 < n; x++, p += 2)
-    if(x >= 0 && x < FB_W && y >= 0 && y < FB_H)
-    {
-     int o = y * FB_W + x;
-     if(write_d)
-     {
-      FrameBuffer[DrawBuffer][o] = ColorWordToNative(body[p]);
-      FrameValid[DrawBuffer][o] = HUC6273_PIX_DRAWN;
-     }
-     if(write_z)
-      ZBuffer[o] = (int32)body[p + 1];
-    }
-  CntPxFast += (p - 4) / 2;
+    if(write_z)
+     ZBuffer[o] = option == 2 ? body[p + 1] : default_z;
+   }
+  CntPxFast += (p - 4) / step;
  }
  Complete(INT_PESYNC);
 }
@@ -2845,7 +2196,7 @@ static void DoMisc(uint8 option, const uint16* body, size_t n)
  if(option == 0 && n >= 6)
  {
   // Fill D/Z buffer: xleft, ytop, xright, ybottom, d, z.
-  FillRect(body[0] & 0x1FF, body[1] & 0xFF, body[2] & 0x1FF, body[3] & 0xFF, ColorWordToNative(body[4]), (int32)body[5]);
+  FillRect(body[0] & 0x1FF, body[1] & 0xFF, body[2] & 0x1FF, body[3] & 0xFF, body[4], body[5]);
   Complete(INT_PESYNC);
   return;
  }
@@ -2976,19 +2327,18 @@ static void ProcessCommand(const uint16* cmd, size_t count)
  const size_t n = count - 1;
 
  // While a Vblank swap is pending, a PE frame control write
- // (dummy swap or another swap) or a command that touches buffer memory waits
- // for the swap.  Other PE register writes do not wait (they can overtake the
- // swap, which is an ordering problem).
- if(SwapPending && SwapPendingVsync && !PEStalled)
- {
-  const bool waits = (op == OP_WRITE_PE_REGISTERS && (option & 0xF) == 5) ||
-                     op == OP_TRIANGLE_STRIP || op == OP_TRIANGLE_LIST ||
+ // (dummy swap or another swap), a read of a PE register or a command that
+ // touches buffer memory waits for the swap.  Other PE register writes do not
+ // wait: they overtake the swap and the clear that follows it.
+ const bool memory = op == OP_TRIANGLE_STRIP || op == OP_TRIANGLE_LIST ||
                      op == OP_POLY_LINE || op == OP_LINE_LIST ||
                      op == OP_PUT_IMAGE || op == OP_READ_PIXEL ||
                      (op == OP_MISC && option == 0);
-  if(waits)
-   PEStalled = true;
- }
+ if(SwapPending && SwapPendingVsync &&
+    (memory || (op == OP_WRITE_PE_REGISTERS && option == 5) || op == OP_READ_PE_REGISTERS))
+  PEStalled = true;
+ if(memory)
+  FinishSwap();
 
  switch(op)
  {
@@ -3004,27 +2354,11 @@ static void ProcessCommand(const uint16* cmd, size_t count)
     const int x = body[0] & 0x1FF, y = body[1] & 0xFF;
     if(option == 1)
     {
-     // A texel of the PE texture select bank.  In
-     // 9-bit mode (C12M=0) the 9-bit texel is unpacked to 12 bits through
-     // the I-C mask.
-     const int bank = PE[0] & (TEX_BANKS - 1);
-     const uint32 o = (uint32)((y & (TEX_H - 1)) * TEX_W + (x & (TEX_W - 1)));
-     const uint16 t9 = TextureUnpackedValid[bank][o] ? (TextureUnpacked[bank][o] & 0x01FF) :
-                       TextureValid[bank][o] ? (Texture[bank][o] & 0x01FF) : 0;
-     ReadBack = (PE[3] & PE_CTRL_C12M) ? t9 : ExpandIC(t9, ICMask());
-    }
-    else if(PE[1] & PE_TGT_RBSEL)
-    {
-     // PE target RBSEL=1: the Z buffer.
-     ReadBack = (x < FB_W && y < FB_H) ? (uint16)ZBuffer[y * FB_W + x] : 0;
+     // A texel of the PE texture select bank
+     ReadBack = UnpackColour(Texture[PE[0] & (TEX_BANKS - 1)][BufAddr(x, y)]);
     }
     else
-    {
-     // The display buffer.  The emulator keeps display pixels in the
-     // frontend's native format, not as the 16-bit D word, so this is only
-     // an approximation of the stored value.
-     ReadBack = (x < FB_W && y < FB_H && FrameValid[DrawBuffer][y * FB_W + x]) ? (uint16)FrameBuffer[DrawBuffer][y * FB_W + x] : 0;
-    }
+     ReadBack = (PE[1] & PE_TGT_RBSEL) ? ZBuffer[BufAddr(x, y)] : DispBuffer[DrawBuffer][BufAddr(x, y)];
    }
    Complete(INT_RBDONE);
    break;
@@ -3036,24 +2370,16 @@ static void ProcessCommand(const uint16* cmd, size_t count)
    Complete(INT_RBDONE);
    break;
   case OP_READ_PE_REGISTERS:
-   if(PELockedUntilFrame)
-   {
-    DeferredPEReadPending = true;
-    DeferredPEReadReg = option & 0xF;
-   }
-   else
-   {
-    ReadBack = PE[option & 0xF];
-    Complete(INT_RBDONE);
-   }
+   ReadBack = PE[option];
+   Complete(INT_RBDONE);
    break;
   case OP_WRITE_LUT:
-   for(size_t i = 0; i + 1 < n; i += 2)
-    LUT[body[i] & 0xFF] = body[i + 1];
+   if(n)
+    LUT[option & 3] = body[0] & 0x0FFF;
    Complete(INT_PESYNC);
    break;
   case OP_READ_LUT:
-   ReadBack = n ? LUT[body[0] & 0xFF] : 0;
+   ReadBack = LUT[option & 3];
    Complete(INT_RBDONE);
    break;
  default:
@@ -3114,8 +2440,9 @@ static void ProcessCommandTimed(const uint16* cmd, size_t count)
   bits &= ~INT_PESYNC;
  if(PEStalled)
  {
-  HeldPEBits |= bits & INT_PESYNC;
-  bits &= ~INT_PESYNC;
+  const uint16 held = bits & (pe_read ? (INT_PESYNC | INT_RBDONE) : INT_PESYNC);
+  HeldPEBits |= held;
+  bits &= ~held;
  }
  TimedSchedule(bits & INT_PESYNC, pe_done, now);
  TimedSchedule(bits & INT_RBDONE, pe_read ? pe_done : te_end, now);
@@ -3169,34 +2496,31 @@ static void DrainFIFO(void)
 
 static void RunCMT(void)
 {
- // CMTStartAddress is an address, and the FIFO accepts halfwords.
- // Use byte-to-halfword conversion and wrap within the 128KiB command/texture window.
- uint32 start = ((uint32)CMTStartAddress >> 1) & 0xFFFF;
- uint32 count = ((uint32)CMTByteCount >> 1) & 0xFFFF;
- if(!count)
+ uint32 pos = CMTStartAddress;
+ uint32 remaining = CMTByteCount >> 1;
+ if(!remaining)
   return;
- uint32 pos = start;
- uint32 remaining = count;
- while(remaining)
+ while(remaining && !Halted)
  {
-  uint16 h = ReadTexBankWord(CMTBankSelect, pos & 0xFFFF);
+  const uint16 h = ReadTableWord(CMTBankSelect, pos);
   if(h == 0xBEEF)
   {
-   pos++;
+   pos += 2;
    remaining--;
    continue;
   }
-  uint8 len = h & 0xFF;
+  uint32 len = h & 0xFF;
   if(len == 0) len = 1;
   if(len > remaining)
    break;
   uint16 tmp[0x100];
-  for(uint8 i = 0; i < len; i++)
-   tmp[i] = ReadTexBankWord(CMTBankSelect, (pos + i) & 0xFFFF);
+  for(uint32 i = 0; i < len; i++)
+   tmp[i] = ReadTableWord(CMTBankSelect, pos + i * 2);
   ProcessCommandTimed(tmp, len);
-  pos += len;
+  pos += len * 2;
   remaining -= len;
  }
+ CMTUntil = HucMax(TEFree, HucNow());
  TimedSchedule(INT_CMDONE, HucMax(HucMax(TEFree, PEFree), HucNow()), HucNow());
 }
 
@@ -3208,33 +2532,28 @@ uint8 HuC6273_Read8(uint32 A)
 
 uint16 HuC6273_Read16(uint32 A)
 {
- A &= 0xFFFFF;
- if(A >= 0x10000 && A <= 0x1FFFF)
+ const uint64 now = HucNow();
+ A &= 0xFFFFE;
+ if(A >= 0x10000 && A < 0x40000)
  {
-  const uint32 o = ((A - 0x10000) >> 1) & 0xFFFF;
-  const int bank = CMTBankSelect & (TEX_BANKS - 1);
-  return TextureValid[bank][o] ? Texture[bank][o] : CommandTextureMem[o];
- }
- if(A >= 0x20000 && A <= 0x3FFFF)
- {
-  const uint32 o = ((A - 0x20000) >> 1) & 0xFFFF;
-  const int bank = CMTBankSelect & (TEX_BANKS - 1);
-  if(TextureUnpackedValid[bank][o])
-   return ReadTexBankUnpackedWord(bank, o);
-  return 0;
+  // The texture memory, packed (two texels' low 8 bits a word) or not.
+  FinishSwap();
+  if(A < 0x20000)
+   return ReadTableWord(CMTBankSelect, A & 0xFFFF);
+  return Texture[CMTBankSelect & (TEX_BANKS - 1)][(A - 0x20000) >> 1];
  }
 
- switch(A & ~1)
+ switch(A)
  {
   case 0x00000:
-  case 0x00002: return FifoAvailable(HucNow()); // AFW: free FIFO words (see FifoAvailable)
+  case 0x00002: return (CMTUntil > now || Halted) ? 0 : FifoAvailable(now); // AFW: free FIFO words (see FifoAvailable)
   case 0x00004: return FIFOControl;
   case 0x00006: return CMTBankSelect;
   case 0x00008: return CMTStartAddress;
   case 0x0000A: return CMTByteCount;
   case 0x0000C: return InterruptMask;
   case 0x0000E: return 0;
-  case 0x00010: TimedPost(HucNow()); return InterruptStatus;
+  case 0x00010: TimedPost(now); return InterruptStatus;
   case 0x00012: return ReadBack;
   case 0x00014: return HorizontalTiming;
   case 0x00016: return VerticalTiming;
@@ -3248,19 +2567,23 @@ uint16 HuC6273_Read16(uint32 A)
   case 0x00026: return SPWindowY[1];
   case 0x00028:
   {
-   // Busy bits follow the command timing: PBSY 3, TBSY 4, SBSY 5, MBSY 6
-   // (a Vblank swap is waiting), RZBSY 7.
-   const uint64 now = HucNow();
-   uint16 v = MiscStatus & ~((1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 11) | (1 << 12));
+   // What can be written, and the busy bits, which follow the command timing:
+   // PBSY 3, TBSY 4, SBSY 5, MBSY 6 (a Vblank swap is waiting), RZBSY 7,
+   // VSY 9, VBL 10, BCBSY 11 (buffer clear), CMBSY 12.
+   uint16 v = MiscStatus;
    if(PEFree > now) v |= (1 << 3) | (1 << 7);
-   if(TEFree > now) v |= 1 << 4;
+   if(TEFree > now || (TECodeControl & 1)) v |= 1 << 4;
    if(SPFree > now) v |= 1 << 5;
    if(SwapPending && SwapPendingVsync) v |= 1 << 6;
+   if(CurLine < 3) v |= 1 << 9;
+   if(CurLine < (ShowVTiming & 0x7F) || CurLine >= (ShowVTiming >> 7)) v |= 1 << 10;
+   if(ClearUntil > now) v |= 1 << 11;
+   if(CMTUntil > now) v |= 1 << 12;
    return v;
   }
   case 0x0002A: return ErrorStatus;
   case 0x0002C: return DisplayControl;
-  case 0x0002E: return (1 << 10) | (2 << 8) | 1; // width=12-bit-ish, 32-bank texture, rev 1
+  case 0x0002E: return (1 << 8) | 1; // 9 bits wide, 16 banks; revision 1
   case 0x00030: return TECodeControl;
   case 0x00032: return TEAddressControl;
   case 0x0003C: return RasterHit;
@@ -3268,33 +2591,70 @@ uint16 HuC6273_Read16(uint32 A)
   case 0x00042: return MemoryTest;
  }
  if(A >= 0x00060 && A <= 0x0007E)
- {
   return Results[(A >> 1) & 0xF];
- }
  return 0;
 }
 
-static void WriteRegister(uint32 A, uint16 V);
-
-void HuC6273_Write16(uint32 A, uint16 V)
+// Everything but the memories as after a hard reset.
+static void ResetRegisters(void)
 {
- A &= 0xFFFFF;
- if(A >= 0x10000 && A <= 0x1FFFF)
- {
-  const uint32 o = ((A - 0x10000) >> 1) & 0xFFFF;
-  WriteTexBankWord(CMTBankSelect, o, V);
-  CommandTextureMem[o] = V;
-  return;
- }
- if(A >= 0x20000 && A <= 0x3FFFF)
- {
-  const uint32 o = ((A - 0x20000) >> 1) & 0xFFFF;
-  WriteTexBankUnpackedWord(CMTBankSelect, o, V);
-  return;
- }
-
- WriteRegister(A, V);
- IRQChanged();
+ TimingIdle();
+ FIFOControl = 0x0205;
+ CMTBankSelect = 0;
+ CMTStartAddress = 0;
+ CMTByteCount = 0;
+ InterruptMask = 0;
+ InterruptStatus = INT_AEMP;
+ ReadBack = 0;
+ HorizontalTiming = 0x94A9;
+ VerticalTiming = ShowVTiming = 0x8193;
+ SCTAddress = SpriteControl = 0;
+ CDResult[0] = CDResult[1] = 0;
+ SPWindowX[0] = SPWindowX[1] = 0;
+ SPWindowY[0] = SPWindowY[1] = 0xFF;
+ MiscStatus = 0;
+ ErrorStatus = 0x0011;
+ DisplayControl = CurDisplay = ShowDisplay = 0x1200;
+ RasterHit = 0;
+ TECodeControl = TEAddressControl = 0;
+ PixelEngineTest = MemoryTest = 0;
+ memset(Results, 0, sizeof(Results));
+ memset(TE, 0, sizeof(TE));
+ memset(PE, 0, sizeof(PE));
+ memset(LUT, 0, sizeof(LUT));
+ MatrixIdentity(MatrixSrc4);
+ MatrixIdentity(MatrixDst4);
+ ObjectMatrixValid = false;
+ TE[2] = TE[20] = TE[38] = 0x0080; // object matrix identity, 1.8.7
+ // The window scale, window clip, mesh pattern and default colour are
+ // undefined at reset; start from a 256x256 scale, the 256x240 display as
+ // clip window, no mesh and white.
+ TE[75] = 0x0080; TE[77] = 0x0080; TE[79] = 0xFF80; TE[81] = 0x0080;
+ TE[69] = 255; TE[71] = 239;
+ TE[73] = 0xFFFF;
+ TE[90] = 0x0FFF;
+ // PE reset values: target WBEN=11 RBSEL=0, mask and clear mask all ones, PE
+ // control ZCAT=1 with every other bit 0, clear Z 0x0000 (the farthest
+ // value), frame control SWV=1 BSL=10 SWP=0, I-C mask I3C6.
+ PE[1] = PE_TGT_WBEN_D | PE_TGT_WBEN_Z;
+ PE[2] = 0xFFFF;
+ PE[3] = DrawMode = ShowMode = PE_CTRL_ZCAT;
+ PE[5] = 0x000C;
+ PE[7] = 0x0E3F;
+ PE[10] = 0xFFFF;
+ BuildICTables();
+ PendingFIFOCountLive = 0;
+ FrontBuffer = 0;
+ DrawBuffer = 1;
+ PendingBuffer = 2;
+ FrontID = 0;
+ SwapPending = SwapPendingVsync = false;
+ PEStalled = false;
+ HeldPEBits = 0;
+ ClearDue = false;
+ ClearUntil = CMTUntil = 0;
+ FrameCount = 0;
+ Halted = false;
 }
 
 static void WriteRegister(uint32 A, uint16 V)
@@ -3302,10 +2662,14 @@ static void WriteRegister(uint32 A, uint16 V)
 #ifdef HUC6273_TRACE
  if(A > 3 && TraceFP()) fprintf(TraceFP(), "REG %05x %04x\n", A, V);
 #endif
- switch(A & ~1)
+ const uint64 now = HucNow();
+ switch(A)
  {
   case 0x00000:
   case 0x00002:
+   // Nobody listens while a command macro runs, or after an automatic swap.
+   if(CMTUntil > now || Halted)
+    break;
    PendingFIFOPush(V);
    DrainFIFO();
    break;
@@ -3314,23 +2678,19 @@ static void WriteRegister(uint32 A, uint16 V)
   case 0x00008: CMTStartAddress = V & 0xFFFE; break;
   case 0x0000A:
    CMTByteCount = V & 0xFFFE;
+   FinishSwap();
    RunCMT();
    break;
   case 0x0000C: InterruptMask = V; break;
-  case 0x0000E:
-   InterruptStatus &= ~V;
-   if(V & (INT_VSY | INT_VBL | INT_FSY))
-    MiscStatus &= ~((1 << 9) | (1 << 10));
-   break;
-  case 0x00010: InterruptStatus = V; break;
-  case 0x00012: ReadBack = V; break;
+  case 0x0000E: InterruptStatus &= ~V; break;
+  case 0x00010: InterruptStatus |= V; break; // for tests: raises them
+  case 0x00012: ReadBack = V; InterruptStatus |= INT_RBDONE; break;
   case 0x00014: HorizontalTiming = V; break;
   case 0x00016: VerticalTiming = V; break;
   case 0x00018: SCTAddress = V; break;
   case 0x0001A:
   {
    // Sprites are drawn at the pixel rates (Z-compared ones are the slow kind).
-   const uint64 now = HucNow();
    const uint64 slow0 = CntPxSlow, fast0 = CntPxFast;
    SpriteControl = V;
    ExecuteSprites();
@@ -3345,73 +2705,67 @@ static void WriteRegister(uint32 A, uint16 V)
   case 0x00022: SPWindowY[0] = V; break;
   case 0x00024: SPWindowX[1] = V; break;
   case 0x00026: SPWindowY[1] = V; break;
-  case 0x00028: MiscStatus = V; break;
+  case 0x00028: MiscStatus = V & (MISC_SEL | MISC_GSTD | MISC_FGST | MISC_NTRM); break;
   case 0x0002C: DisplayControl = V; break;
   case 0x0002E:
    StatusControl = V;
-   if(V & 0x3)
+   if(V & 2)
+    ResetRegisters();
+   else if(V & 1)
    {
-    PendingFIFOCountLive = 0;
+    // The units stop and the FIFO is emptied; registers and memories stay,
+    // and so does a swap that waits.
     TimingIdle();
-    InterruptStatus = INT_AEMP;
-    MiscStatus = 0;
+    PendingFIFOCountLive = 0;
+    CMTUntil = 0;
+    Halted = false;
+    PEStalled = false;
+    HeldPEBits = 0;
+    InterruptStatus |= INT_AEMP;
     ErrorStatus = 0x0011;
-    ClearAuroraFrameStorage(true);
    }
    break;
   case 0x00030: TECodeControl = V; break;
   case 0x00032: TEAddressControl = V; break;
-  case 0x0003C: RasterHit = V; break;
+  case 0x0003C:
+   RasterHit = V;
+   if(CurLine && CurLine == (V & 0x1FF))
+    InterruptStatus |= INT_RHIT;
+   break;
   case 0x00040: PixelEngineTest = V; break;
   case 0x00042: MemoryTest = V; break;
-  default:
-   if(A >= 0x00060 && A <= 0x0007E)
-   {
-    Results[(A >> 1) & 0xF] = V;
-   }
-   break;
  }
 }
 
+void HuC6273_Write16(uint32 A, uint16 V)
+{
+ A &= 0xFFFFE;
+ if(A >= 0x10000 && A < 0x40000)
+ {
+  uint16* const t = Texture[CMTBankSelect & (TEX_BANKS - 1)];
+  FinishSwap();
+  if(A < 0x20000)
+  {
+   t[A & 0xFFFF] = V & 0xFF;
+   t[(A & 0xFFFF) + 1] = V >> 8;
+  }
+  else
+   t[(A - 0x20000) >> 1] = V & 0x1FF;
+  return;
+ }
+ WriteRegister(A, V);
+ IRQChanged();
+}
+
+// The low half first; the command FIFO answers at two addresses for this.
 void HuC6273_Write32(uint32 A, uint32 V)
 {
- A &= 0xFFFFF;
-
- // The FXGA FIFO and command/texture window are word/halfword
- // accessible.  Programs emit command tables as 32-bit constants with the
- // command header in the upper halfword (for example 0x61ff0802).  The Aurora
- // side consumes that upper halfword first.  Do not use the generic V810
- // little-endian split order for this bus.
- const uint16 hi = (uint16)(V >> 16);
- const uint16 lo = (uint16)V;
-
- if(A == 0x00000 || A == 0x00002)
- {
-  HuC6273_Write16(A, hi);
-  HuC6273_Write16(A, lo);
-  return;
- }
-
- if(A >= 0x10000 && A <= 0x1FFFF)
- {
-  const uint32 o = ((A - 0x10000) >> 1) & 0xFFFF;
-  WriteTexBankWord(CMTBankSelect, o, hi);
-  WriteTexBankWord(CMTBankSelect, o + 1, lo);
-  CommandTextureMem[o] = hi;
-  CommandTextureMem[(o + 1) & 0xFFFF] = lo;
-  return;
- }
-
- if(A >= 0x20000 && A <= 0x3FFFF)
- {
-  const uint32 o = ((A - 0x20000) >> 1) & 0xFFFF;
-  WriteTexBankUnpackedWord(CMTBankSelect, o, hi);
-  WriteTexBankUnpackedWord(CMTBankSelect, o + 1, lo);
-  return;
- }
-
- HuC6273_Write16(A, lo);
- HuC6273_Write16(A + 2, hi);
+ A &= 0xFFFFC;
+#ifdef HUC6273_TRACE
+ if(TraceFP()) fprintf(TraceFP(), "W32 %05x %08x\n", A, V);
+#endif
+ HuC6273_Write16(A, (uint16)V);
+ HuC6273_Write16(A + 2, (uint16)(V >> 16));
 }
 
 void HuC6273_Write8(uint32 A, uint8 V)
@@ -3426,57 +2780,11 @@ void HuC6273_Write8(uint32 A, uint8 V)
 
 void HuC6273_Reset(void)
 {
- TimingIdle();
- FIFOControl = 0x0205;
- CMTBankSelect = 0;
- CMTStartAddress = 0;
- CMTByteCount = 0;
- InterruptMask = 0;
- InterruptStatus = INT_AEMP | INT_VBL | INT_VSY;
- ReadBack = 0;
- HorizontalTiming = VerticalTiming = 0;
- SCTAddress = SpriteControl = 0;
- CDResult[0] = CDResult[1] = 0;
- SPWindowX[0] = SPWindowY[0] = 0;
- SPWindowX[1] = FB_W - 1;
- SPWindowY[1] = FB_H - 1;
- MiscStatus = 0;
- ErrorStatus = 0x0011;
- DisplayControl = StatusControl = RasterHit = 0;
- TECodeControl = TEAddressControl = 0;
- PixelEngineTest = MemoryTest = 0;
- memset(Results, 0, sizeof(Results));
- memset(TE, 0, sizeof(TE));
- memset(PE, 0, sizeof(PE));
- memset(LUT, 0, sizeof(LUT));
- memset(CommandTextureMem, 0, sizeof(CommandTextureMem));
- ClearAuroraFrameStorage(true);
- memset(Texture, 0, sizeof(Texture));
- memset(TextureValid, 0, sizeof(TextureValid));
- memset(TextureUnpacked, 0, sizeof(TextureUnpacked));
- memset(TextureUnpackedValid, 0, sizeof(TextureUnpackedValid));
- MatrixIdentity(MatrixSrc4);
- MatrixIdentity(MatrixDst4);
- ObjectMatrixValid = false;
- TE[2] = TE[20] = TE[38] = 0x0080; // object matrix identity, 1.8.7
- // The window scale, window clip and default colour are undefined at
- // reset; start from a 256x256 scale, the
- // 256x240 display as clip window and white.
- TE[75] = 0x0080; TE[77] = 0x0080; TE[79] = 0xFF80; TE[81] = 0x0080;
- TE[65] = 0; TE[67] = 0; TE[69] = FB_W - 1; TE[71] = FB_H - 1;
- TE[90] = 0x0FFF;
- // PE reset values: target WBEN=11 RBSEL=0, mask and
- // clear mask all ones, PE control ZCAT=1 with every other bit 0, clear Z
- // 0x0000 (the farthest value), frame control SWV=1 BSL=10 SWP=0.
- PE[1] = PE_TGT_WBEN_D | PE_TGT_WBEN_Z;
- PE[2] = 0xFFFF;
- PE[3] = PE_CTRL_ZCAT;
- PE[5] = 0x000C;
- PE[10] = 0xFFFF;
- PendingFIFOCountLive = 0;
- LastSpriteSCTAddress = LastSpriteControl = 0;
- LastSpriteValid = false;
- ReplayingSprites = false;
+ ResetRegisters();
+ StatusControl = 0;
+ CurLine = 0;
+ BlankSeen = false;
+ ClearMemory();
  IRQOn = false;
  PCFXIRQ_Assert(PCFXIRQ_SOURCE_HUC6273, false);
 }
@@ -3522,18 +2830,26 @@ int HuC6273_StateAction(StateMem *sm, int load, int data_only)
   SFARRAY16(Results, 16),
   SFARRAY16(TE, 256),
   SFARRAY16(PE, 16),
-  SFARRAY16(LUT, 256),
+  SFARRAY16(LUT, 4),
   SFARRAY16(MatrixSrc4, 16),
   SFARRAY16(MatrixDst4, 16),
   SFVAR(ObjectMatrixValid),
-  SFARRAY16(CommandTextureMem, 0x10000),
-  SFARRAY(&FrameBuffer[0][0], sizeof(FrameBuffer)),
-  SFARRAY(&FrameValid[0][0], 3 * FB_W * FB_H),
-  SFARRAY32(ZBuffer, FB_W * FB_H),
-  SFARRAY16(&Texture[0][0], TEX_BANKS * TEX_W * TEX_H),
-  SFARRAY(&TextureValid[0][0], TEX_BANKS * TEX_W * TEX_H),
-  SFARRAY16(&TextureUnpacked[0][0], TEX_BANKS * TEX_W * TEX_H),
-  SFARRAY(&TextureUnpackedValid[0][0], TEX_BANKS * TEX_W * TEX_H),
+  SFARRAY16(&DispBuffer[0][0], 3 * BUF_SIZE),
+  SFARRAY16(ZBuffer, BUF_SIZE),
+  SFARRAY16(&Texture[0][0], TEX_BANKS * BUF_SIZE),
+  SFVAR(FrontID),
+  SFVAR(DrawMode),
+  SFVAR(ShowMode),
+  SFVAR(CurDisplay),
+  SFVAR(ShowDisplay),
+  SFVAR(FrameCount),
+  SFVAR(Halted),
+  SFVAR(CurLine),
+  SFVAR(ShowVTiming),
+  SFVAR(BlankSeen),
+  SFVAR(ClearDue),
+  SFVAR(ClearUntil),
+  SFVAR(CMTUntil),
   SFVAR(FrontBuffer),
   SFVAR(DrawBuffer),
   SFVAR(PendingBuffer),
@@ -3555,10 +2871,6 @@ int HuC6273_StateAction(StateMem *sm, int load, int data_only)
   SFARRAY32(FifoQWords, FIFOQ_LEN),
   SFVAR(FifoQHead),
   SFVAR(FifoQCount),
-  SFVAR(PELockedUntilFrame),
-  SFVAR(PELockFramesRemaining),
-  SFVAR(DeferredPEReadPending),
-  SFVAR(DeferredPEReadReg),
   SFVAR(PendingFIFOCount),
   SFARRAY16(PendingFIFOData, 0x200),
   SFEND
@@ -3570,11 +2882,10 @@ int HuC6273_StateAction(StateMem *sm, int load, int data_only)
   if(FrontBuffer < 0 || FrontBuffer > 2) FrontBuffer = 0;
   if(DrawBuffer < 0 || DrawBuffer > 2 || DrawBuffer == FrontBuffer) DrawBuffer = (FrontBuffer + 1) % 3;
   if(PendingBuffer < 0 || PendingBuffer > 2 || PendingBuffer == FrontBuffer || PendingBuffer == DrawBuffer) PendingBuffer = 3 - FrontBuffer - DrawBuffer;
-  if(PELockFramesRemaining > 120) PELockFramesRemaining = 0;
-  if(!PELockedUntilFrame) PELockFramesRemaining = 0;
-  DeferredPEReadReg &= 0x0F;
+  FrontID &= 1;
+  BuildICTables();
   if(!SwapPending) { SwapPendingVsync = false; PEStalled = false; HeldPEBits = 0; }
-  HeldPEBits &= INT_PESYNC;
+  HeldPEBits &= INT_PESYNC | INT_RBDONE;
   for(int b = 0; b < TIMED_BITS; b++)
   {
    TimedHead[b] %= TIMED_QLEN;
@@ -3597,69 +2908,35 @@ bool HuC6273_Init(void)
  return TRUE;
 }
 
-bool HuC6273_LineHasPixels(int y)
+// The chip's pixels for a line of the picture, as the HuC6261 takes them in
+// place of the lower HuC6270's: 9 bits, bit 8 set for its sprite palette.
+// line counts from the vertical sync; a line has 256 dots, or 342 with the
+// faster dot clock.  False when the HuC6270 is the one connected.
+bool HuC6273_Line(uint16* out, int line, int dots)
 {
- if(y < 0 || y >= FB_H)
+ if(!(MiscStatus & MISC_SEL))
   return false;
- const uint8* valid = FrameValid[FrontBuffer] + y * FB_W;
- for(int x = 0; x < FB_W; x++)
-  if(valid[x])
-   return true;
- return false;
-}
+ memset(out, 0, dots * sizeof(*out));
 
-static inline int HuC6273_MapDisplayX(int x, int width)
-{
- int sx = (width == FB_W) ? x : (x * FB_W + width / 2) / width;
- if(sx < 0) sx = 0;
- if(sx >= FB_W) sx = FB_W - 1;
- return sx;
-}
+ // The timing registers place the picture after the syncs.  67 and 89 dots
+ // after the horizontal one is where the line seen here begins.
+ const bool wide = (ShowMode & PE_CTRL_WDM) != 0;
+ const int top = ShowVTiming & 0x7F, left = HorizontalTiming & 0x7F;
+ const int y = line - top;
+ const int w = huc_min_int(wide ? 320 : 256, (HorizontalTiming >> 7) - left);
+ const int x0 = left + (wide ? 7 : 6) - (dots > 256 ? 89 : 67);
+ if((ShowDisplay & DC_VOD) || y < 0 || y >= huc_min_int(wide ? 200 : 256, (ShowVTiming >> 7) - top))
+  return true;
 
-void HuC6273_RenderLine(MDFN_Pixel* target, int y, int width)
-{
- if(y < 0 || y >= FB_H || !target || width <= 0)
-  return;
-
- const MDFN_Pixel* src = FrameBuffer[FrontBuffer] + y * FB_W;
- const uint8* valid = FrameValid[FrontBuffer] + y * FB_W;
-
- // The PC-FXGA Aurora frame is 256 pixels wide, but the host PC-FX video
- // compositor/frontends can expose wider active lines.  Scale the Aurora
- // display buffer across the current target width.
- for(int x = 0; x < width; x++)
+ const uint16* const src = DispBuffer[FrontBuffer];
+ for(int x = huc_max_int(0, -x0); x < w && x0 + x < dots; x++)
  {
-  const int sx = HuC6273_MapDisplayX(x, width);
-  if(valid[sx])
-   target[x] = src[sx];
- }
-}
-
-void HuC6273_RenderLinePriority(MDFN_Pixel* target, int y, int width, const uint8* vce_top_prio, uint8 aurora_prio)
-{
- (void)aurora_prio;
- if(y < 0 || y >= FB_H || !target || !vce_top_prio || width <= 0)
-  return;
-
- const MDFN_Pixel* src = FrameBuffer[FrontBuffer] + y * FB_W;
- const uint8* valid = FrameValid[FrontBuffer] + y * FB_W;
-
- for(int x = 0; x < width; x++)
- {
-  const int sx = HuC6273_MapDisplayX(x, width);
-  const uint8 pv = valid[sx];
-  if(!pv)
-   continue;
-
-  if(pv == HUC6273_PIX_CLEAR)
-  {
-   // A PE clear with D=0 is the Aurora clear plane, not a sprite/primitive.
-   // Let active KING/VDC/Rainbow pixels remain visible through it, but use it
-   // to replace the otherwise-uninitialized host/default background.
-   if(vce_top_prio[x] == 0)
-    target[x] = src[sx];
-  }
+  const uint16 d = src[BufAddr(x, y)];
+  const bool undrawn = (ShowDisplay & DC_HCE) && !(d & 0x3000);
+  if((ShowMode & PE_CTRL_OLEN) && (d >> 14))
+   out[x0 + x] = LUT[d >> 14] & 0x1FF;
   else
-   target[x] = src[sx];
+   out[x0 + x] = PackColour(undrawn ? PE[6] : d, ShowMode);
  }
+ return true;
 }

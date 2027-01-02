@@ -51,13 +51,11 @@
 #define FlipByteOrder                        pcfxcore_FlipByteOrder
 #define ForceEventUpdates                    pcfxcore_ForceEventUpdates
 #define HuC6273_EndFrame                     pcfxcore_HuC6273_EndFrame
-#define HuC6273_FrameBoundary                pcfxcore_HuC6273_FrameBoundary
+#define HuC6273_HSync                        pcfxcore_HuC6273_HSync
 #define HuC6273_Init                         pcfxcore_HuC6273_Init
-#define HuC6273_LineHasPixels                pcfxcore_HuC6273_LineHasPixels
+#define HuC6273_Line                         pcfxcore_HuC6273_Line
 #define HuC6273_Read16                       pcfxcore_HuC6273_Read16
 #define HuC6273_Read8                        pcfxcore_HuC6273_Read8
-#define HuC6273_RenderLine                   pcfxcore_HuC6273_RenderLine
-#define HuC6273_RenderLinePriority           pcfxcore_HuC6273_RenderLinePriority
 #define HuC6273_Reset                        pcfxcore_HuC6273_Reset
 #define HuC6273_SetTime                      pcfxcore_HuC6273_SetTime
 #define HuC6273_StateAction                  pcfxcore_HuC6273_StateAction
@@ -142,7 +140,6 @@
 #define PCFX_CheckRootSave                   pcfxcore_PCFX_CheckRootSave
 #define PCFX_Event_Reset                     pcfxcore_PCFX_Event_Reset
 #define PCFX_FixNonEvents                    pcfxcore_PCFX_FixNonEvents
-#define PCFX_HuC6273Active                   pcfxcore_PCFX_HuC6273Active
 #define PCFX_Input_Device_CreateNone         pcfxcore_PCFX_Input_Device_CreateNone
 #define PCFX_Input_Device_Destroy            pcfxcore_PCFX_Input_Device_Destroy
 #define PCFX_Input_Device_Frame              pcfxcore_PCFX_Input_Device_Frame
