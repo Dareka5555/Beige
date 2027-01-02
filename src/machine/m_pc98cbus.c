@@ -148,6 +148,8 @@ PC98_MACHINE_DEVICE(pc386m, "Epson PC-386M", pc98_switch_config);
 PC98_MACHINE_DEVICE(pc9801_1982, "NEC PC-9801", pc98_switch_config);
 PC98_MACHINE_DEVICE(pc9821ce2, "NEC PC-9821Ce2", pc98_plain_config);
 PC98_MACHINE_DEVICE(pc9821xa16, "NEC PC-9821Xa16", pc98_plain_config);
+PC98_MACHINE_DEVICE(pc9821ra266, "NEC PC-9821Ra266", pc98_plain_config);
+PC98_MACHINE_DEVICE(pc9821ra333, "NEC PC-9821Ra333", pc98_plain_config);
 
 static const device_t pc98_cbus_motherboard_device = {
     .name          = "NEC PC-98 motherboard",
@@ -178,6 +180,8 @@ machine_pc98_cbus_init(const machine_t *model)
     if (!chipset)
         return 0;
     if (pc98_has(type, PC98_FEAT_PCI)) {
+        const int ra = (type == PC98_MODEL_RA266) || (type == PC98_MODEL_RA333);
+
         pci_init(PCI_CONFIG_TYPE_1);
         pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
         pci_register_slot(0x06, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
@@ -185,8 +189,10 @@ machine_pc98_cbus_init(const machine_t *model)
         pci_register_slot(0x08, PCI_CARD_VIDEO, 3, 4, 1, 2);
         pci_register_slot(0x0b, PCI_CARD_NORMAL, 1, 2, 3, 4);
         pci_register_slot(0x0c, PCI_CARD_NORMAL, 2, 3, 4, 1);
-        device_add(&i430hx_device);
-        device_add(&pc98_pci_device);
+        if (ra)
+            pci_register_slot(0x0d, PCI_CARD_NORMAL, 3, 4, 1, 2);
+        device_add(ra ? &i440fx_device : &i430hx_device);
+        device_add(ra ? &pc98_pci_ra_device : &pc98_pci_device);
     }
     void *video = device_add(model->vid_device);
     if (!video)

@@ -39,6 +39,7 @@ const device_t pc9821xe10_video_device = { 0 };
 const device_t pc9821ap2_video_device = { 0 };
 const device_t ide_pc9821ap2_device  = { 0 };
 const device_t ide_pc9801bx4_device  = { 0 };
+const device_t ide_pc9821ra_device   = { 0 };
 const device_t pc98_86_internal_device = { 0 };
 const device_t pc98_pcm_internal_device = { 0 };
 int
@@ -211,7 +212,9 @@ static fixture_t files[] = {
     { "roms/machines/pc9821ce2/itf_ce2.rom", 0x8000, 77, 0 },
     { "roms/machines/pc9821ce2/bios_ce2.rom", 0x18000, 78, 0 },
     { "roms/machines/pc9821ce2/d8000.rom", 0x8000, 79, 0 },
-    { "roms/machines/pc9821xa16/g8yewa_a1_wsg8b01.bin", 0x40000, 80, 0 }
+    { "roms/machines/pc9821xa16/g8yewa_a1_wsg8b01.bin", 0x40000, 80, 0 },
+    { "roms/machines/pc9821ra266/g8ykkw.bin", 0x40000, 81, 0 },
+    { "roms/machines/pc9821ra333/g8ykkw.bin", 0x40000, 82, 0 }
 };
 static uint8_t
 pattern(unsigned seed, unsigned pos)
@@ -724,7 +727,8 @@ test_cbus_firmware(void)
         { PC98_MODEL_AS,  "pc9821as"  }, { PC98_MODEL_CE, "pc9821ce" },
         { PC98_MODEL_286VS, "pc286vs" }, { PC98_MODEL_386M, "pc386m" },
         { PC98_MODEL_9801, "pc9801_1982" }, { PC98_MODEL_CE2, "pc9821ce2" },
-        { PC98_MODEL_XA16, "pc9821xa16" }
+        { PC98_MODEL_XA16, "pc9821xa16" }, { PC98_MODEL_RA266, "pc9821ra266" },
+        { PC98_MODEL_RA333, "pc9821ra333" }
     };
     const unsigned count = sizeof(files) / sizeof(files[0]);
 
@@ -787,7 +791,9 @@ test_cbus_firmware(void)
                 CHECK(ipl[0] == pattern(s, 0x8000) && ipl[0xffff] == pattern(s, 0x17fff));
                 CHECK(!memcmp(ipl, ipl + PC98_IPL_WINDOW_SIZE, 0x10000));
                 break;
-            case PC98_MODEL_XA16: /* each half has its four banks backwards */
+            case PC98_MODEL_XA16:
+            case PC98_MODEL_RA266:
+            case PC98_MODEL_RA333: /* each half has its four banks backwards */
                 CHECK(banks && banks[0] == pattern(s, 0x18000) && banks[0x18000] == pattern(s, 0));
                 CHECK(ipl[0x10000] == pattern(s, 0x38000) && ipl[0x2ffff] == pattern(s, 0x27fff));
                 break;

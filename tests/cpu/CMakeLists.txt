@@ -8,6 +8,9 @@ if(BUILD_TESTING)
         x86_interrupt_test.cpp
         ../../src/pic.c
     )
+    add_executable(p6_l2_tests p6_l2_test.c ../../src/cpu/p6_l2.c)
+    target_include_directories(p6_l2_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/cpu)
+    add_test(NAME p6_l2 COMMAND p6_l2_tests)
     add_executable(codegen_reuse_tests codegen_reuse_test.cpp)
     if(DYNAREC)
         add_executable(codegen_shift_cl_tests

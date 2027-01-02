@@ -12,6 +12,9 @@
  *          interrupts (bit 7: not connected). The ranges are kept but have no
  *          effect here: whatever nothing else decodes reaches the C-bus.
  *
+ *          On the PC-9821Ra models the bridge is 1033:002C, seen on a real
+ *          PC-9821Ra333, with the graphics device at revision 3.
+ *
  *          1033:0009 is the PC-98 graphics. Only its identification is here;
  *          the display itself is vid_pc98.c's.
  */
@@ -33,6 +36,7 @@ typedef struct pc98_pci_t {
     uint8_t graphics[256];
     uint8_t bridge_slot;
     uint8_t graphics_slot;
+    uint8_t ra;
 } pc98_pci_t;
 
 static uint8_t
@@ -89,9 +93,10 @@ pc98_pci_reset(void *priv)
     memset(dev->bridge, 0x00, sizeof(dev->bridge));
     dev->bridge[0x00] = 0x33;
     dev->bridge[0x01] = 0x10;
-    dev->bridge[0x02] = 0x01;
+    dev->bridge[0x02] = dev->ra ? 0x2c : 0x01;
     dev->bridge[0x04] = 0x07;
     dev->bridge[0x07] = 0x02; /* medium DEVSEL timing */
+    dev->bridge[0x08] = dev->ra ? 0x01 : 0x00;
     dev->bridge[0x0a] = 0x80;
     dev->bridge[0x0b] = 0x06;
     for (uint8_t i = 0; i < 4; i++) {
@@ -105,17 +110,19 @@ pc98_pci_reset(void *priv)
     dev->graphics[0x02] = 0x09;
     dev->graphics[0x04] = 0x03;
     dev->graphics[0x07] = 0x02;
+    dev->graphics[0x08] = dev->ra ? 0x03 : 0x00;
     dev->graphics[0x0a] = 0x80;
     dev->graphics[0x0b] = 0x03;
 }
 
 static void *
-pc98_pci_init(UNUSED(const device_t *info))
+pc98_pci_init(const device_t *info)
 {
     pc98_pci_t *dev = (pc98_pci_t *) calloc(1, sizeof(pc98_pci_t));
 
     if (!dev)
         return NULL;
+    dev->ra = (uint8_t) info->local;
     pci_add_card(PCI_ADD_SOUTHBRIDGE, pc98_bridge_read, pc98_bridge_write, dev, &dev->bridge_slot);
     pci_add_card(PCI_ADD_BRIDGE, pc98_graphics_read, pc98_graphics_write, dev, &dev->graphics_slot);
     pc98_pci_reset(dev);
@@ -133,6 +140,20 @@ const device_t pc98_pci_device = {
     .internal_name = "pc98_pci",
     .flags         = DEVICE_PCI,
     .local         = 0,
+    .init          = pc98_pci_init,
+    .close         = pc98_pci_close,
+    .reset         = pc98_pci_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t pc98_pci_ra_device = {
+    .name          = "NEC PC-98 PCI to C-bus bridge (PC-9821Ra)",
+    .internal_name = "pc98_pci_ra",
+    .flags         = DEVICE_PCI,
+    .local         = 1,
     .init          = pc98_pci_init,
     .close         = pc98_pci_close,
     .reset         = pc98_pci_reset,

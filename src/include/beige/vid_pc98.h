@@ -230,6 +230,8 @@ extern const device_t pc386m_video_device;
 extern const device_t pc9801_1982_video_device;
 extern const device_t pc9821ce2_video_device;
 extern const device_t pc9821xa16_video_device;
+extern const device_t pc9821ra266_video_device;
+extern const device_t pc9821ra333_video_device;
 /* The character generator as the PC-98 addresses it, for devices that print
    its characters, or NULL if its ROMs are not there. The caller frees it. */
 extern uint8_t       *pc9801_video_load_font_rom(void);

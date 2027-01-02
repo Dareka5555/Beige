@@ -199,6 +199,11 @@ pc98_video_in8(pc98_video_t *v, uint16_t port)
          * it was checking; on the others it isn't known to be readable. */
         case 0x00a1:
             return pc98_has(v->model, PC98_FEAT_PCI) ? (uint8_t) v->font_addr : 0xffu;
+        /* The PC-9821Ra's BIOS steps through the lines of its fault record by
+         * reading the line back and writing it plus one. */
+        case 0x00a5:
+            return pc98_has(v->model, PC98_FEAT_PCI) ?
+                       (uint8_t) ((v->font_line >> 1) | (v->font_lr ? 0x00 : 0x20)) : 0xffu;
         case 0x00a4:
             return v->display_page & 1;
         case 0x00a6:

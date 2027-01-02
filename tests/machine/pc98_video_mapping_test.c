@@ -507,9 +507,9 @@ free_video_core(pc98_beige_t *d)
 }
 
 /* The PC-386M's 256-colour palette takes the 16-colour one's ports while 0C06h
- * selects it, and the PC-9821Xa16 reads A1h back. */
+ * selects it, and the PCI models read A1h and A5h back. */
 static void
-test_epson_and_xa16_ports(void)
+test_epson_and_pci_ports(void)
 {
     pc98_beige_t *d = new_video_core();
 
@@ -531,9 +531,15 @@ test_epson_and_xa16_ports(void)
     CHECK(d->core.analog_palette[5][1] == 9 && d->core.epson_palette[0xc5][1] == 0x81);
 
     pc98_video_out8(&d->core, 0xa1, 0x5a);
-    CHECK(pc98_video_in8(&d->core, 0xa1) == 0xff);
-    d->core.model = PC98_MODEL_XA16;
-    CHECK(pc98_video_in8(&d->core, 0xa1) == 0x5a);
+    pc98_video_out8(&d->core, 0xa5, 0x24);
+    CHECK(pc98_video_in8(&d->core, 0xa1) == 0xff && pc98_video_in8(&d->core, 0xa5) == 0xff);
+    for (pc98_model_t m = PC98_MODEL_XA16; m <= PC98_MODEL_RA333; m++) {
+        d->core.model = m;
+        pc98_video_out8(&d->core, 0xa5, 0x24);
+        CHECK(pc98_video_in8(&d->core, 0xa1) == 0x5a && pc98_video_in8(&d->core, 0xa5) == 0x24);
+        pc98_video_out8(&d->core, 0xa5, 0x0e);
+        CHECK(pc98_video_in8(&d->core, 0xa5) == 0x0e);
+    }
 
     d->pci_gpu = &gpu_token;
     display_relay_out(0x0fac, 0x02, d);
@@ -1850,7 +1856,7 @@ main(void)
     test_ap2_wab();
     test_undocumented_video_ports();
     test_onboard_gd5430();
-    test_epson_and_xa16_ports();
+    test_epson_and_pci_ports();
     ram_remaps = 0;
     test_bx4_simm();
     test_board_memory_ports();
