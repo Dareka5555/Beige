@@ -167,6 +167,27 @@ rom_init(rom_t *rom, const char *fn, uint32_t address, int size, int mask, int f
     rom->sz  = size;
     return 0;
 }
+#include <beige/vid_mga_rom.h>
+/* The card's BIOS chip (vid_mga_rom.c): a 64 KB buffer and its write protection. */
+struct mga_rom_t {
+    uint8_t data[65536];
+    int     protect;
+};
+mga_rom_t *
+mga_rom_init(int chip, const char *name, const uint8_t *image, uint32_t image_len)
+{
+    mga_rom_t *dev = calloc(1, sizeof(mga_rom_t));
+    (void) chip; (void) name;
+    memcpy(dev->data, image, (image_len < sizeof(dev->data)) ? image_len : sizeof(dev->data));
+    return dev;
+}
+void           mga_rom_close(mga_rom_t *dev) { free(dev); }
+const uint8_t *mga_rom_data(const mga_rom_t *dev) { return dev->data; }
+void           mga_rom_map(mga_rom_t *dev, uint32_t base, uint32_t size) { (void) dev; (void) base; (void) size; }
+void           mga_rom_write_enable(mga_rom_t *dev, int enable) { (void) dev; (void) enable; }
+void           mga_rom_protect(mga_rom_t *dev, int protect) { dev->protect = !!protect; }
+int            mga_rom_protected(const mga_rom_t *dev) { return dev->protect; }
+void           mga_rom_set_bank(mga_rom_t *dev, int bank) { (void) dev; (void) bank; }
 void pci_irq(uint8_t slot, uint8_t pin, int irq, int set, uint8_t *state) { (void) slot; (void) pin; (void) irq; *state = set; }
 void pci_add_card(uint8_t type, uint8_t (*r)(int, int, int, void *), void (*w)(int, int, int, uint8_t, void *), void *priv, uint8_t *slot) { (void) type; (void) r; (void) w; (void) priv; *slot = 0; }
 /* Guest memory: 64 KB at GUEST, FFh elsewhere. */
