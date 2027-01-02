@@ -11926,9 +11926,9 @@ const machine_t machines[] = {
         .bus_flags = MACHINE_PC98,
         .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_FDC | MACHINE_MOUSE | MACHINE_LPT_PRI | MACHINE_UART_PRI | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_IDE,
         .ram       = {
-            .min  = 3584,
-            .max  = 14848,
-            .step = 1024
+            .min  = 4096,
+            .max  = 14336,
+            .step = 2048
         },
         .nvrmask                  = 0,
         .jumpered_ecp_dma         = 0,

@@ -287,6 +287,11 @@ void
 smi_raise(void)
 {
 }
+int mem_a20_alt, mem_a20_key, mem_a20_chipset;
+void
+mem_a20_recalc(void)
+{
+}
 void
 flushmmucache(void)
 {

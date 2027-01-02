@@ -50,6 +50,7 @@
 #include <beige/mem.h>
 #include <beige/pc98_epson.h>
 #include <beige/pc98_rom.h>
+#include <beige/plat_unused.h>
 
 #define EPSON_SHADOW_READ  0x08
 #define EPSON_SHADOW_WRITE 0x40
