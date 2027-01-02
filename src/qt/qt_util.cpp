@@ -38,6 +38,10 @@
 #include "qt_util.hpp"
 #include "qt_vmmanager_theme.hpp"
 
+#ifdef __HAIKU__
+#    include <os/InterfaceKit.h>
+#endif
+
 #ifdef Q_OS_WINDOWS
 #    include <windows.h>
 #    include <dwmapi.h>
@@ -407,6 +411,27 @@ hasConfiguredNICs()
         }
     }
     return false;
+}
+
+QString
+shortcutText(const QKeySequence &seq)
+{
+#ifdef __HAIKU__
+    /* Qt's Ctrl is Haiku's Command key and its Alt is Haiku's Control key: on the usual
+       keymap these are the Alt and the Ctrl key, unless the user swapped them in Haiku.
+       Qt's Haiku style looks at the same key (5Ch, left Ctrl) for the menus. */
+    uint32 control_key = 0;
+    if (!seq.isEmpty() && (get_modifier_key(B_LEFT_CONTROL_KEY, &control_key) == B_OK) && (control_key == 0x5c)) {
+        const Qt::KeyboardModifiers held = seq[0].keyboardModifiers();
+        Qt::KeyboardModifiers       keys = held & ~(Qt::ControlModifier | Qt::AltModifier);
+        if (held & Qt::ControlModifier)
+            keys |= Qt::AltModifier;
+        if (held & Qt::AltModifier)
+            keys |= Qt::ControlModifier;
+        return QKeySequence(QKeyCombination(keys, seq[0].key())).toString(QKeySequence::NativeText);
+    }
+#endif
+    return seq.toString(QKeySequence::NativeText);
 }
 
 void

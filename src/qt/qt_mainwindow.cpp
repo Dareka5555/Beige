@@ -1472,7 +1472,7 @@ void
 MainWindow::updateMouseStrings()
 {
     const int     release_buttons = mouse_get_release_buttons();
-    const QString seq             = QKeySequence(acc_keys[FindAccelerator("release_mouse")].seq, QKeySequence::PortableText).toString(QKeySequence::NativeText);
+    const QString seq             = util::shortcutText(QKeySequence(acc_keys[FindAccelerator("release_mouse")].seq, QKeySequence::PortableText));
 
     if (release_buttons & MOUSE_RELEASE_MIDDLE)
         mouseStringCaptured = tr("Press %1 or middle button to release mouse").arg(seq);

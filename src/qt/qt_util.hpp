@@ -1,6 +1,7 @@
 #ifndef QT_UTIL_HPP
 #define QT_UTIL_HPP
 
+#include <QKeySequence>
 #include <QString>
 #include <QWidget>
 
@@ -28,6 +29,9 @@ int      logicalSizeForPixels(int pixels, qreal dpr);
 /* Lays out a form the same way on every platform: the macOS style otherwise centers it,
    right-aligns the labels and keeps the fields at their size hint */
 void     setupFormLayout(QFormLayout *layout);
+/* A shortcut's text, naming the keys the user has to press. Only for showing it: on Haiku it
+   can name other keys than the sequence, so never read it back into one */
+QString  shortcutText(const QKeySequence &seq);
 /* Puts an image on the clipboard, offering PNG ahead of the other formats */
 void     copyImageToClipboard(const QImage &image);
 #if (QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)) \

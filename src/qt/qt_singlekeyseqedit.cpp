@@ -1,4 +1,7 @@
 #include "qt_singlekeyseqedit.hpp"
+#include "qt_util.hpp"
+
+#include <QLineEdit>
 
 /*
         This subclass of QKeySequenceEdit restricts the input to only a single
@@ -8,7 +11,16 @@
 singleKeySequenceEdit::singleKeySequenceEdit(QWidget *parent)
     : QKeySequenceEdit(parent)
 {
-    //
+#ifdef __HAIKU__
+    /* Qt writes the keys with its own names, which are not those on the keyboard here. */
+    if (auto *edit = findChild<QLineEdit *>()) {
+        connect(edit, &QLineEdit::textChanged, this, [this, edit](const QString &text) {
+            const QString shown = util::shortcutText(keySequence());
+            if (!text.isEmpty() && (text != shown))
+                edit->setText(shown);
+        });
+    }
+#endif
 }
 
 void
