@@ -427,6 +427,7 @@ pc98_mb_reset(void *priv)
     picintc(1u << 2);
     if (d->h98s) {
         pc98_h98s_pic_init();
+        mem_mapping_disable(&d->h98s_under_map);
         if (d->sasi)
             pc98_sasi_reset(d->sasi);
     }

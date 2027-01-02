@@ -165,7 +165,11 @@ static uint8_t
 pc9821_cache_status_in(UNUSED(uint16_t port), void *priv)
 {
     pc9821_cache_t *dev = (pc9821_cache_t *) priv;
-    const uint8_t   ret = dev->miss ? (dev->h98s ? 0x01u : 0x04u) : 0x00u;
+    uint8_t         ret = dev->miss ? (dev->h98s ? 0x01u : 0x04u) : 0x00u;
+
+    /* Bit 1 of the H98S's 9891h says 486SX, see pc98_h98s_cpu_type_in(). */
+    if (dev->h98s)
+        ret |= 0x02u;
 
     dev->miss = 0;
     pc9821_cache_set_mon(dev, 1);
