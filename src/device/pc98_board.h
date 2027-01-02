@@ -75,11 +75,13 @@ typedef struct pc98_mb_t {
     uint8_t      h98s;
     mem_mapping_t h98s_e0000_map; /* RAM at E0000h-EFFFFh */
     uint8_t       h98s_e0000_ram[0x10000];
+    mem_mapping_t h98s_under_map; /* RAM under A0000h-E3FFFh while 43Dh = 12h */
+    uint8_t       h98s_under_ram[0x44000];
     /* H98S 468h legacy serial memory-switch readout position. */
     uint8_t    memsw_index;
-    /* PC-H98S paged configuration EEPROM: 468h data, 46Ah mode, 46Ch page.
-     * The ITF and the reference disk both use 256-byte pages; page 0 holds
-     * the device-present bitmap, 8/10h the device entries, 4 the boot setup. */
+    /* PC-H98S paged configuration EEPROM: 468h data, 46Ah mode (1 = EEPROM,
+     * 0 = ROM banks), 46Ch page.  256-byte pages; page 0 holds the
+     * device-present bitmap, 4 the boot setup. */
     uint8_t    nvram[32][256];
     uint8_t    nvram_page;
     uint8_t    nvram_off;
