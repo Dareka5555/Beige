@@ -22,6 +22,7 @@
 #define EMU_CPU_H
 
 #include "cpu_table.h"
+#include "p6_l2.h"
 
 #define CCR1_USE_SMI  (1 << 1)
 #define CCR1_SMAC     (1 << 2)
@@ -219,6 +220,9 @@ typedef struct {
     /* Other/Unclassified MSRs */
     uint64_t ecx20; /* 0x00000020, really 0x40000020, but we filter out the top 18 bits
                        like a real Deschutes does. */
+
+    /* The P6's L2 cache, as its command registers see it */
+    p6_l2_t p6_l2;
 } msr_t;
 
 #include <beige/cpu_events.h>

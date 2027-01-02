@@ -3321,6 +3321,37 @@ p3_l2_descriptor(void)
     return 0x82;
 }
 
+/* A P6's L2 cache size in KB, by the CPUID leaf 2 descriptor it gives; 0: none. */
+static uint32_t
+p6_l2_size_kb(void)
+{
+    uint8_t desc;
+
+    switch (cpu_s->cpu_type) {
+        case CPU_PENTIUMPRO:
+            desc = cpu_l2_descriptor(0x42);
+            break;
+        case CPU_PENTIUM2:
+            desc = cpu_l2_descriptor(0x43);
+            break;
+        case CPU_PENTIUM2D:
+            if (cpu_f->package == CPU_PKG_SLOT2)
+                desc = cpu_l2_descriptor(0x44);
+            else if (!strncmp(cpu_f->internal_name, "celeron", 7))
+                desc = (CPUID >= 0x660) ? 0x41 : 0x40;
+            else
+                desc = 0x43;
+            break;
+        case CPU_PENTIUM3:
+            desc = p3_l2_descriptor();
+            break;
+        default:
+            return 0;
+    }
+    desc &= 7;
+    return desc ? (64u << desc) : 0;
+}
+
 /* The serial number's low 64 bits: the machine's own, from its
    configuration's path, the same at every start */
 static uint64_t
@@ -4374,6 +4405,11 @@ cpu_ven_reset(void)
                Covington 651h (no L2 cache) reports the same 512 MB value as Klamath. */
             if (CPUID >= (!strncmp(cpu_f->internal_name, "celeron", 7) ? 0x660 : 0x651))
                 cpu_msr.bbl_cr_ctl3 |= 0x00300000;
+            /* The Covington has no L2 cache, which bit 23 tells a BIOS. */
+            if ((cpu_s->cpu_type != CPU_PENTIUM4) && !p6_l2_size_kb())
+                cpu_msr.bbl_cr_ctl3 |= 0x00800000;
+            /* The cache's register 3 holds the same address range. */
+            cpu_msr.p6_l2.reg[3] = (cpu_msr.bbl_cr_ctl3 >> 20) & 7;
             break;
 
         case CPU_CYRIX3S:
@@ -5197,6 +5233,12 @@ pentium_invalid_rdmsr:
                         EDX |= (1 << 19);
                     else if (cpu_f->package == CPU_PKG_SOCKET370)
                         EDX |= (1 << 20);
+                    /* The Mendocino gives its L2 cache's latency in bits
+                       56:53: the PC-9821Ra333's BIOS has tables only for the
+                       Deschutes and the Katmai, and refuses a Celeron that
+                       gives none. The value is the Deschutes' at 4.5x. */
+                    if ((cpu_s->cpu_type == CPU_PENTIUM2D) && ((CPUID & 0xfff0) == 0x660))
+                        EDX |= (3 << 21);
                     break;
                 /* Unknown */
                 case 0x18:
@@ -6187,6 +6229,10 @@ pentium_invalid_wrmsr:
                 /* BBL_CR_TRIG - L2 Cache Trigger Register */
                 case 0x11a:
                     cpu_msr.bbl_cr_trig = EAX | ((uint64_t) EDX << 32);
+                    p6_l2_command(&cpu_msr.p6_l2,
+                                  &(const p6_l2_regs_t) { cpu_msr.bbl_cr_dx, &cpu_msr.bbl_cr_addr,
+                                                          &cpu_msr.bbl_cr_decc, &cpu_msr.bbl_cr_ctl },
+                                  p6_l2_size_kb());
                     break;
                 /* BBL_CR_BUSY - L2 Cache Busy Register */
                 case 0x11b:

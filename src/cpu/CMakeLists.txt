@@ -36,6 +36,7 @@ add_library(cpu OBJECT
     xtce/nec/GeneratedCpu.cpp
     386.c
     pc98_wait.c
+    p6_l2.c
     386_common.c
     386_dynarec.c
     cache_as_ram.c
