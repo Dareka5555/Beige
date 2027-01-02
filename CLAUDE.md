@@ -2050,8 +2050,8 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
   2026-11-11. Only `weekly.yml` runs by itself (owner, 2026-12-31): every Saturday it builds what is on GitHub's `master`,
   unless nothing is new, as a pre-release on tag `weekly-YYYY-MM-DD` with a development title bar (`SLUG=Weekly-*` leaves
   `NEXT_RELEASE` unset). Both call `packages.yml` for the builds; `tools/clau-weekly.sh` writes the notes, publishes and
-  keeps the newest 8. `tools/clau-weekly-haiku.sh` adds the Haiku packages from the main PC (a scheduled task; the server
-  builds them), versioned `<last release>.<date>`: `~git<date>` would sort before the release. A weekly must stay a pre-release: "Latest" and the update check (`qt_updatecheck.cpp`) skip those.
+  keeps the newest 8. Its `haiku` job builds the Haiku packages on the owner's server, the one self-hosted
+  runner, whose `tools/clau-runner-guard.ps1` refuses any other job (never loosen it: the repository is public); they are versioned `<last release>.<date>`: `~git<date>` would sort before the release. A weekly must stay a pre-release: "Latest" and the update check (`qt_updatecheck.cpp`) skip those.
 - Title bar: a release build reads "Beige v0.3"; a development build "Beige pos-v0.3
   rev.dc49b10c8" -- the last version released before its commit (the newest `v<version>` tag the
   commit contains, or the project VERSION while no release is tagged) and the commit, `-dirty`
