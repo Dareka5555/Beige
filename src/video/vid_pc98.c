@@ -93,10 +93,11 @@ tvram_read_lane(uint32_t addr, pc98_beige_t *d)
 
     /* A3FE2-A3FFF is the firmware memory-switch window.  It occupies the
      * low byte of each word; the high byte remains the ordinary nonexistent
-     * attribute lane.  The H98S has no such window, it keeps its setup in
-     * the EEPROM: its ITF tests the text VRAM as plain memory and reports
-     * MEMORY ERROR at A3FE4h when the window answers instead. */
-    if (!d->h98s && off >= 0x3fe2u) {
+     * attribute lane.  The H98S has it too, at the end of whichever text VRAM
+     * is in use (E3FE2h in high resolution): its ITF writes the defaults
+     * there (hcz8k[0xB700]), its text VRAM test stops before it, and the
+     * BIOS takes the boot drive from A3FF2h. */
+    if (off >= 0x3fe2u) {
         if (off & 1u)
             return 0xff;
         return d->core.memsw[(off >> 1) & 0x0fu];
@@ -142,7 +143,7 @@ tvram_write_lane(uint32_t addr, uint8_t val, pc98_beige_t *d)
 {
     const int      ext = (addr >= 0xe0000u) && (addr < 0xe4000u);
     const uint32_t off = ext ? (addr - 0xe0000u) : ((addr - 0xa0000u) & 0x3fffu);
-    if (!d->h98s && off >= 0x3fe2u) {
+    if (off >= 0x3fe2u) {
         if (!(off & 1u) && d->core.video_ff[6]) {
             const unsigned index = (off >> 1) & 0x0fu;
             if (pc98_has(d->core.model, PC98_FEAT_MEMSW_NVR) && (d->core.memsw[index] != val))

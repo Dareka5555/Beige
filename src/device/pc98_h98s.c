@@ -16,12 +16,18 @@
 
 /* PC-H98S configuration EEPROM.
  *
- * 468h is a data port, 46Ah selects read/write access and 46Ch selects a
- * 256-byte page.  The reference disk (NECASPFC.ASP) and the ITF itself
- * (hcz8k[0x8488]) both use that protocol: page 0 carries the device-present
- * bitmap, pages 8 and 10h hold device entries beginning with the 38 A3
- * signature, and page 4 is read as the boot setup.  Each page has a checksum
- * in byte 3 (sum of all 256 bytes = 0FFh).
+ * 468h is a data port, 46Ah selects what it shows and 46Ch selects a page.
+ * With 46Ah = 1 the pages are the EEPROM's, 256 bytes each: page 0 carries the
+ * device-present bitmap and page 4 is read as the boot setup.  Each page has a
+ * checksum in byte 3 (sum of all 256 bytes = 0FFh).
+ *
+ * With 46Ah = 0 they are 16 KiB banks of a ROM: 128 KiB from bank 8 or, when
+ * EEPROM page 1Fh starts with something other than 4, from bank 10h.  The ITF
+ * looks for the 38 A3 signature at the start of each (hcz8k[0x848A]), sums all
+ * eight banks and stops with ROM SUM ERROR when they do not add up to zero
+ * (hcz8k[0xB01A]); the BIOS reads files from it (hcz7k[0xD343]).  Nothing
+ * writes there.  There is no dump of that ROM, so it reads as an empty socket,
+ * FFh, which the ITF takes as not fitted and which passes the sum.
  *
  * The older VX memory-switch window (A3FE2h and friends) keeps its original
  * eight-byte serial stream, still used by normal PC-9801 firmware. */
@@ -30,6 +36,8 @@ static const uint8_t pc98_memsw_order[8] = { 1, 2, 5, 7, 9, 10, 13, 15 };
 static uint8_t
 pc98_h98s_nvram_read(pc98_mb_t *d)
 {
+    if (!(d->nvram_mode & 0x01u))
+        return 0xff; /* the ROM, not fitted */
     uint8_t v = d->nvram[d->nvram_page & 0x1fu][d->nvram_off];
     d->nvram_off = (uint8_t) (d->nvram_off + 1u);
     return v;
@@ -65,6 +73,8 @@ pc98_memsw_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_mb_t *d = (pc98_mb_t *) priv;
     if (d->h98s && (port == 0x468u)) {
+        if (!(d->nvram_mode & 0x01u))
+            return;
         d->nvram[d->nvram_page & 0x1fu][d->nvram_off] = val;
         d->nvram_off = (uint8_t) (d->nvram_off + 1u);
         d->nvram_dirty = 1;
@@ -113,7 +123,7 @@ pc98_h98s_nvram_default(pc98_mb_t *d)
 
     d->nvram_page  = 0;
     d->nvram_off   = 0;
-    d->nvram_mode  = 0;
+    d->nvram_mode  = 1;
     d->nvram_dirty = 0;
 }
 
@@ -237,6 +247,19 @@ pc98_h98s_nmi_cause_in(uint16_t port, void *priv)
     return 0x00u;
 }
 
+/* PC-H98S processor type (9890h, with bit 1 of 9891h in pc9821_cache.c).
+ *
+ * The ITF names the processor and its clock from them (hcz8k[0xAEAC],
+ * [0xAF60]): bit 2 clear and 9891h bit 1 set is a 486SX, and bits 1-0 are then
+ * its clock: 0 25 MHz, 1 33 MHz, 2 20 MHz, 3 50 MHz.  With bit 2 set it says
+ * "386 class" instead, at 16, 20, 25 or 33 MHz.  The other bits are unknown
+ * and read as not driven. */
+static uint8_t
+pc98_h98s_cpu_type_in(UNUSED(uint16_t port), UNUSED(void *priv))
+{
+    return 0xfa; /* 486SX, 20 MHz */
+}
+
 /* PC-H98S display mode register (0431h).
  *
  * The ITF reset firmware writes 1 to this port, and the POST that follows
@@ -337,11 +360,40 @@ pc98_h98s_sasi_out(uint16_t port, uint8_t val, void *priv)
         pc98_sasi_ctrl_out(d->sasi, val);
 }
 
-/* PC-H98S RAM at E0000h-EFFFFh.  Beige models the PC-98 A0000h-FFFFFh aperture
- * as a hole, but the H98S ITF runs its RAM patterns over three 64 KiB blocks
- * there, A0000h, C0000h and E0000h (hcz8k[0B139]), and reports MEMORY ERROR at
- * E0000h when nothing holds the data.  The other two blocks are backed by the
- * video memory; this one has its own store. */
+/* PC-H98S RAM under the video memory, A0000h-E3FFFh.
+ *
+ * The ITF moves itself to 10000h, writes 12h to 43Dh and tests all of
+ * A0000h-FFFFFh as RAM, 128 KiB at a time (hcz8k[0xB139]); 43Dh gets that value
+ * nowhere else.  The video memory can't stand in for it: the planes don't
+ * answer as plain RAM, and the end of the text VRAM is the memory switches.
+ * The chipset shows the F0000h-FFFFFh part (ipl_bank_out()), and E4000h-EFFFFh
+ * is always RAM, below. */
+static uint8_t
+pc98_h98s_under_read_b(uint32_t addr, void *priv)
+{
+    return ((const pc98_mb_t *) priv)->h98s_under_ram[addr - 0xa0000u];
+}
+
+static void
+pc98_h98s_under_write_b(uint32_t addr, uint8_t val, void *priv)
+{
+    ((pc98_mb_t *) priv)->h98s_under_ram[addr - 0xa0000u] = val;
+}
+
+static void
+pc98_h98s_bank_out(UNUSED(uint16_t port), uint8_t val, void *priv)
+{
+    pc98_mb_t *d = (pc98_mb_t *) priv;
+
+    if ((val & 0x1au) == 0x12u)
+        mem_mapping_enable(&d->h98s_under_map);
+    else
+        mem_mapping_disable(&d->h98s_under_map);
+    flushmmucache();
+}
+
+/* PC-H98S RAM at E4000h-EFFFFh, tested with the rest (above) but never covered
+ * by anything else here. */
 static uint8_t
 pc98_h98s_e0000_read_b(uint32_t addr, void *priv)
 {
@@ -399,6 +451,13 @@ pc98_h98s_map_ram(pc98_mb_t *d)
                     pc98_h98s_e0000_read_b, pc98_h98s_e0000_read_w, pc98_h98s_e0000_read_l,
                     pc98_h98s_e0000_write_b, pc98_h98s_e0000_write_w, pc98_h98s_e0000_write_l,
                     NULL, MEM_MAPPING_EXTERNAL, d);
+
+    /* After the video device's mappings, so that it covers them. */
+    mem_mapping_add(&d->h98s_under_map, 0xa0000u, sizeof(d->h98s_under_ram),
+                    pc98_h98s_under_read_b, NULL, NULL,
+                    pc98_h98s_under_write_b, NULL, NULL,
+                    NULL, MEM_MAPPING_EXTERNAL, d);
+    mem_mapping_disable(&d->h98s_under_map);
 }
 
 void
@@ -434,6 +493,7 @@ pc98_h98s_install_io(pc98_mb_t *d)
 {
     io_sethandler(0x0431, 1, pc98_h98s_disp_in, NULL, NULL,
                   pc98_h98s_disp_out, NULL, NULL, d);
+    io_sethandler(0x043d, 1, NULL, NULL, NULL, pc98_h98s_bank_out, NULL, NULL, d);
     io_sethandler(0x0467, 1, NULL, NULL, NULL, pc98_h98s_mode_out, NULL, NULL, d);
     io_sethandler(0x0864, 1, pc98_h98s_bum_in, NULL, NULL,
                   pc98_h98s_bum_out, NULL, NULL, d);
@@ -447,6 +507,7 @@ pc98_h98s_install_io(pc98_mb_t *d)
                   pc98_h98s_sasi_out, NULL, NULL, d);
     io_sethandler(0x0082, 1, pc98_h98s_sasi_in, NULL, NULL,
                   pc98_h98s_sasi_out, NULL, NULL, d);
+    io_sethandler(0x9890, 1, pc98_h98s_cpu_type_in, NULL, NULL, NULL, NULL, NULL, d);
     io_sethandler(0x98f0, 1, pc98_h98s_nmi_cause_in, NULL, NULL, NULL, NULL, NULL, d);
 }
 
