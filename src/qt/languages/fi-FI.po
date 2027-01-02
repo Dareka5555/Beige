@@ -894,8 +894,8 @@ msgstr "Nauhamediat"
 msgid "Image %1"
 msgstr "Levykuva %1"
 
-msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into the \"roms\" directory."
-msgstr "%1 ei löytänyt käyttökelpoisia ROM-tiedostoja.\n\nVoit <a href=\"%2\">ladata</a> ROM-paketin ja purkaa sen \"roms\"-hakemistoon."
+msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into this folder:\n\n%3"
+msgstr "%1 ei löytänyt käyttökelpoisia ROM-tiedostoja.\n\nVoit <a href=\"%2\">ladata</a> ROM-paketin ja purkaa sen tähän kansioon:\n\n%3"
 
 msgid "(empty)"
 msgstr "(tyhjä)"

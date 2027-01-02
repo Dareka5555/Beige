@@ -42,7 +42,9 @@ extern "C" {
 #include <beige/beige.h>
 #include <beige/fs_name.h>
 #include <beige/hostspeed.h>
+#include <beige/mem.h>
 #include <beige/plat.h>
+#include <beige/rom.h>
 #include "haiku_runctl.hpp"
 #include <beige/ui.h>
 #include <beige/version.h>
@@ -225,10 +227,15 @@ main(int argc, char *argv[])
         return headless ? 1 : 0;
 
     if (!pc_init_roms()) {
-        ui_msgbox_header(MBX_FATAL, (char *) "No ROMs found",
-                         (char *) EMU_NAME " could not find any usable ROM images.\n\n"
-                                  "Please download a ROM set from " EMU_ROMS_URL
-                                  " and extract it into the \"roms\" directory.");
+        char folder[1024];
+        char text[2048];
+        rom_get_user_path(folder, sizeof(folder));
+        snprintf(text, sizeof(text),
+                 EMU_NAME " could not find any usable ROM images.\n\n"
+                          "Please download a ROM set from " EMU_ROMS_URL
+                          " and extract it into this folder:\n\n%s",
+                 folder);
+        ui_msgbox_header(MBX_FATAL, (char *) "No ROMs found", text);
         return 6;
     }
 

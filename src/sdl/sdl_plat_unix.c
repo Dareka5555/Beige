@@ -133,7 +133,7 @@ plat_init_rom_paths(void)
         if (used < sizeof(xdg_rom_path) && !plat_dir_check(xdg_rom_path))
             plat_dir_create(xdg_rom_path);
         if (used < sizeof(xdg_rom_path))
-            rom_add_path(xdg_rom_path);
+            rom_add_user_path(xdg_rom_path);
     } else {
         const char *home = getenv("HOME");
         if (!home) {
@@ -154,7 +154,7 @@ plat_init_rom_paths(void)
             if (used < sizeof(home_rom_path) && !plat_dir_check(home_rom_path))
                 plat_dir_create(home_rom_path);
             if (used < sizeof(home_rom_path))
-                rom_add_path(home_rom_path);
+                rom_add_user_path(home_rom_path);
         }
     }
 
@@ -188,7 +188,7 @@ plat_init_rom_paths(void)
 #else
     char default_rom_path[TMP_PATH_BUFSIZE] = { 0 };
     getDefaultROMPath(default_rom_path);
-    rom_add_path(default_rom_path);
+    rom_add_user_path(default_rom_path);
 #endif
 }
 #endif

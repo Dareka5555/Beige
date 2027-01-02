@@ -73,6 +73,8 @@ build)
     grep -q '^FFMPEG_FOUND:INTERNAL=1' build-release/CMakeCache.txt || { echo "no FFmpeg in this build" >&2; exit 1; }
     cmake --build build-release -j "$JOBS" -- -k 0   # every error at once
     DESTDIR=$PWD/AppDir cmake --install build-release --strip
+    mkdir -p AppDir/usr/share/doc/Beige
+    sh tools/clau-roms-text.sh linux > AppDir/usr/share/doc/Beige/ROMS.txt
 
     # linuxdeploy brings in the libraries and Qt's plugins.
     base=https://github.com/linuxdeploy tools=$DEPS/linuxdeploy

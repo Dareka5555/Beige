@@ -897,8 +897,8 @@ msgstr "Imagens de fita"
 msgid "Image %1"
 msgstr "Imagem %1"
 
-msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into the \"roms\" directory."
-msgstr "O %1 não conseguiu encontrar nenhuma imagem ROM utilizável.\n\nPor favor, vá a <a href=\"%2\">descarregue</a> um pacote ROM e instale-o na pasta \"roms\"."
+msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into this folder:\n\n%3"
+msgstr "O %1 não conseguiu encontrar nenhuma imagem ROM utilizável.\n\nPor favor, <a href=\"%2\">descarregue</a> um pacote ROM e extraia-o para esta pasta:\n\n%3"
 
 msgid "(empty)"
 msgstr "(vazio)"

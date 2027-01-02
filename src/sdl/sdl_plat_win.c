@@ -162,7 +162,7 @@ plat_init_rom_paths(void)
     if (!plat_dir_check(path))
         plat_dir_create(path);
 
-    rom_add_path(path);
+    rom_add_user_path(path);
 }
 
 void

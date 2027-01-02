@@ -896,8 +896,8 @@ msgstr "Tračne slike"
 msgid "Image %1"
 msgstr "Slika %1"
 
-msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into the \"roms\" directory."
-msgstr "%1 ni našel nobenih uporabnih ROM slik.\n\nProsim <a href=\"%2\">prenesite</a> komplet ROM-ov in ga razširite v mapo \"roms\"."
+msgid "%1 could not find any usable ROM images.\n\nPlease <a href=\"%2\">download</a> a ROM set and extract it into this folder:\n\n%3"
+msgstr "%1 ni našel nobenih uporabnih ROM slik.\n\nProsim, <a href=\"%2\">prenesite</a> komplet ROM-ov in ga razširite v to mapo:\n\n%3"
 
 msgid "(empty)"
 msgstr "(prazno)"

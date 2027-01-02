@@ -111,7 +111,10 @@ plat_init_rom_paths(void)
         if (find_directory(which, &path) != B_OK)
             continue;
         path.Append(EMU_NAME "/roms");
-        rom_add_path(path.Path());
+        if (which == B_USER_NONPACKAGED_DATA_DIRECTORY)
+            rom_add_user_path(path.Path()); /* the one "No ROMs found" names */
+        else
+            rom_add_path(path.Path());
     }
 }
 
