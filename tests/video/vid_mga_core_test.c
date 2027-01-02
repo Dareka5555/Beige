@@ -168,6 +168,11 @@ rom_init(rom_t *rom, const char *fn, uint32_t address, int size, int mask, int f
     return 0;
 }
 #include <beige/vid_mga_rom.h>
+/* The card has its own BIOS, no other version. */
+const char *device_get_config_bios(const char *name) { (void) name; return ""; }
+const char *device_get_bios_file(const device_t *dev, const char *internal_name, unsigned int file_no) { (void) dev; (void) internal_name; (void) file_no; return NULL; }
+uint32_t    device_get_bios_file_size(const device_t *dev, const char *internal_name) { (void) dev; (void) internal_name; return 0; }
+
 /* The card's BIOS chip (vid_mga_rom.c): a 64 KB buffer and its write protection. */
 struct mga_rom_t {
     uint8_t data[65536];
