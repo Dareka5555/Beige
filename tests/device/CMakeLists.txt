@@ -287,12 +287,15 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(pcfx_bus_tests pcfx_bus_test.c $<TARGET_OBJECTS:pcfx>)
-    target_include_directories(pcfx_bus_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/device/pcfx)
-    target_compile_options(pcfx_bus_tests PRIVATE
-        -include ${PROJECT_SOURCE_DIR}/src/device/pcfx/names.h)
-    if(NOT WIN32)
-        target_link_libraries(pcfx_bus_tests PRIVATE m)
-    endif()
-    add_test(NAME Pcfxga.bus COMMAND pcfx_bus_tests)
+    # The PC-FXGA cards' own computer: its bus to the PC, and its 3D chip
+    foreach(part bus 3d)
+        add_executable(pcfx_${part}_tests pcfx_${part}_test.c $<TARGET_OBJECTS:pcfx>)
+        target_include_directories(pcfx_${part}_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/device/pcfx)
+        target_compile_options(pcfx_${part}_tests PRIVATE
+            -include ${PROJECT_SOURCE_DIR}/src/device/pcfx/names.h)
+        if(NOT WIN32)
+            target_link_libraries(pcfx_${part}_tests PRIVATE m)
+        endif()
+        add_test(NAME Pcfxga.${part} COMMAND pcfx_${part}_tests)
+    endforeach()
 endif()

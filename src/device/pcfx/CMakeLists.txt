@@ -25,6 +25,7 @@ add_library(pcfx OBJECT
     mednafen/hw_sound/pce_psg/pce_psg.c
     mednafen/hw_video/huc6270/vdc_video.c
     mednafen/mednafen-endian.c
+    mednafen/pcfx/huc6273.c
     mednafen/pcfx/idct.c
     mednafen/pcfx/input.c
     mednafen/pcfx/interrupt.c
@@ -42,6 +43,7 @@ add_library(pcfx OBJECT
 target_compile_definitions(pcfx PRIVATE
     LSB_FIRST WANT_32BPP WANT_STEREO_SOUND WANT_PCFX_EMU HAVE_LROUND
     PCFX_V810_ACCURATE_ONLY=1
+    HAVE_HUC6273 # the cards' 3D chip
     PCFX_WIN32 # what a frontend has, here for interlaced pictures: video_blit.h
     PCFX_WASM  # no settings from the environment
 )

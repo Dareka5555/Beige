@@ -26,8 +26,7 @@
  *          +A  (ISA) a delay: write a count, bit 0 is set when it is over
  *          +C  (ISA) 1 while the program runs, if it is told so
  *
- *          The HuC6273, the 3D chip on the cards, is not there yet, nor is
- *          the second way.
+ *          The second way is not there yet.
  *
  *          The card runs on a thread of its own, never ahead of the PC: what
  *          the PC writes is queued with its time, and a read waits for the

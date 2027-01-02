@@ -18,6 +18,7 @@ void HuC6273_Reset(void);
 void HuC6273_FrameBoundary(void);
 void HuC6273_SetTime(uint32 ts);
 void HuC6273_EndFrame(uint32 ts_end);
+int32 HuC6273_Update(int32 timestamp);
 int HuC6273_StateAction(StateMem *sm, int load, int data_only);
 bool HuC6273_LineHasPixels(int y);
 void HuC6273_RenderLine(MDFN_Pixel *target, int y, int width);

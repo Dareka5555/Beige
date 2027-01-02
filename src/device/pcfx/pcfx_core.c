@@ -41,6 +41,7 @@
 #include "mednafen/pcfx/timer.h"
 #include "mednafen/pcfx/interrupt.h"
 #include "mednafen/pcfx/rainbow.h"
+#include "mednafen/pcfx/huc6273.h"
 #include "mednafen/hw_cpu/v810/v810_cpu.h"
 #include "mednafen/hw_cpu/v810/v810_ktrace.h"
 #include "mednafen/cdrom/scsicd.h"
@@ -170,6 +171,14 @@ static const int RAM_PageNOTMask = ~(RAM_PageSize - 1);
 
 static uint16 Last_VDC_AR[2];
 
+#define WantHuC6273 true /* for the handlers below: the cards always have the 3D chip */
+
+bool
+PCFX_HuC6273Active(void)
+{
+    return true;
+}
+
 VDC *fx_vdc_chips[2];
 
 static uint16 BackupControl;
@@ -254,7 +263,7 @@ static inline void RAM_Store(v810_timestamp_t *timestamp, uint32 A, uint8 is_wor
 #define RAMLPCHECK_W		RAMLPCHECK_W_SZ(0)
 
 /* next_host_ts: when the PC's side is asked next, see pcfx_core_host_fn */
-static v810_timestamp_t next_pad_ts, next_timer_ts, next_adpcm_ts, next_king_ts, next_host_ts;
+static v810_timestamp_t next_pad_ts, next_timer_ts, next_adpcm_ts, next_king_ts, next_huc_ts, next_host_ts;
 
 static pcfx_core_host_fn host_sync;
 static void             *host_priv;
@@ -273,6 +282,9 @@ void PCFX_FixNonEvents(void)
 
 	if(next_king_ts & 0x40000000)
 		next_king_ts = PCFX_EVENT_NONONO;
+
+	if(next_huc_ts & 0x40000000)
+		next_huc_ts = PCFX_EVENT_NONONO;
 }
 
 void PCFX_Event_Reset(void)
@@ -281,6 +293,7 @@ void PCFX_Event_Reset(void)
 	next_timer_ts = PCFX_EVENT_NONONO;
 	next_adpcm_ts = PCFX_EVENT_NONONO;
 	next_king_ts = PCFX_EVENT_NONONO;
+	next_huc_ts = PCFX_EVENT_NONONO;
 }
 
 static inline uint32 CalcNextTS(void)
@@ -294,6 +307,9 @@ static inline uint32 CalcNextTS(void)
 
 	if(next_timestamp > next_adpcm_ts)
 		next_timestamp = next_adpcm_ts;
+
+	if(next_timestamp > next_huc_ts)
+		next_timestamp = next_huc_ts;
 
 	if(next_timestamp > next_host_ts)
 		next_timestamp = next_host_ts;
@@ -313,6 +329,7 @@ static void RebaseTS(const v810_timestamp_t timestamp, const v810_timestamp_t ne
 	next_timer_ts -= (timestamp - new_base_timestamp);
 	next_adpcm_ts -= (timestamp - new_base_timestamp);
 	next_king_ts -= (timestamp - new_base_timestamp);
+	next_huc_ts -= (timestamp - new_base_timestamp);
 	next_host_ts -= (timestamp - new_base_timestamp);
 	base_clock += timestamp - new_base_timestamp;
 	RAM_WrDone = (RAM_WrDone > timestamp) ? new_base_timestamp + (RAM_WrDone - timestamp) : 0;
@@ -341,6 +358,9 @@ void PCFX_SetEvent(const int type, const v810_timestamp_t next_timestamp)
 		break;
 		case PCFX_EVENT_KING:
 			next_king_ts = next_timestamp;
+		break;
+		case PCFX_EVENT_HUC6273:
+			next_huc_ts = next_timestamp;
 		break;
 	}
 	if(next_timestamp < V810_GetEventNT())
@@ -382,6 +402,9 @@ pcfx_event_handler(const v810_timestamp_t timestamp)
     if (timestamp >= next_adpcm_ts)
         next_adpcm_ts = SoundBox_ADPCMUpdate(timestamp);
 
+    if (timestamp >= next_huc_ts)
+        next_huc_ts = HuC6273_Update(timestamp);
+
     if (timestamp >= next_host_ts)
         host_event(timestamp);
 
@@ -395,6 +418,7 @@ ForceEventUpdates(const uint32 timestamp)
     next_pad_ts   = FXINPUT_Update(timestamp);
     next_timer_ts = FXTIMER_Update(timestamp);
     next_adpcm_ts = SoundBox_ADPCMUpdate(timestamp);
+    next_huc_ts   = HuC6273_Update(timestamp);
 
     V810_SetEventNT(CalcNextTS());
 }
@@ -666,7 +690,7 @@ pcfx_core_reset(void)
 
     ForceEventUpdates(timestamp);
 
-    next_pad_ts = next_timer_ts = next_adpcm_ts = next_king_ts = PCFX_EVENT_NONONO;
+    next_pad_ts = next_timer_ts = next_adpcm_ts = next_king_ts = next_huc_ts = PCFX_EVENT_NONONO;
 
     RAM_LPA     = 0;
     RAM_WrDone  = 0;
@@ -693,6 +717,7 @@ pcfx_core_reset(void)
     SoundBox_Reset(timestamp);
     RAINBOW_Reset();
     PCFXIRQ_Reset();
+    HuC6273_Reset();
     FXTIMER_Reset();
     V810_Reset();
 
@@ -835,6 +860,7 @@ pcfx_core_frame(pcfx_core_frame_t *frame)
     KING_EndFrame(timestamp);
     frame->samples = SoundBox_Flush(timestamp, frame->sound, PCFX_CORE_SAMPLES);
 
+    HuC6273_EndFrame(timestamp);
     KING_ResetTS(0);
     next_timer_ts = FXTIMER_Update(timestamp);
     FXTIMER_ResetTS(0);
