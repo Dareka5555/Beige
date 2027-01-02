@@ -6170,3 +6170,12 @@ msgstr "Υποδοχή %1"
 
 msgid "%1 Hz (host will resample)"
 msgstr "%1 Hz (με επαναδειγματοληψία από τον οικοδεσπότη)"
+
+msgid "PC-FX card:"
+msgstr "Κάρτα PC-FX:"
+
+msgid "Numeric keypad as pad 1 (8 4 6 2, . 0 1 3 7 9 = I to VI, + = RUN, - = SELECT)"
+msgstr "Αριθμητικό πληκτρολόγιο ως χειριστήριο 1 (8 4 6 2, . 0 1 3 7 9 = I έως VI, + = RUN, - = SELECT)"
+
+msgid "CD-ROM drive's audio cable on this card, not on the sound card"
+msgstr "Καλώδιο ήχου της μονάδας CD-ROM σε αυτήν την κάρτα, όχι στην κάρτα ήχου"

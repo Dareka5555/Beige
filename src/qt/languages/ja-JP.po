@@ -6067,3 +6067,12 @@ msgstr "ソケット%1"
 
 msgid "%1 Hz (host will resample)"
 msgstr "%1 Hz（ホストでリサンプリング）"
+
+msgid "PC-FX card:"
+msgstr "PC-FXカード:"
+
+msgid "Numeric keypad as pad 1 (8 4 6 2, . 0 1 3 7 9 = I to VI, + = RUN, - = SELECT)"
+msgstr "テンキーをパッド1として使う (8 4 6 2, . 0 1 3 7 9 = I～VI, + = RUN, - = SELECT)"
+
+msgid "CD-ROM drive's audio cable on this card, not on the sound card"
+msgstr "CD-ROMドライブの音声ケーブルをサウンドカードではなくこのカードにつなぐ"

@@ -61,6 +61,7 @@
 #include <beige/isartc.h>
 #include <beige/io_board.h>
 #include <beige/modem_card.h>
+#include <beige/pcfxga.h>
 #include <beige/vid_capture.h>
 #include <beige/usb_next.h>
 #include <beige/pcmcia.h>
@@ -3599,6 +3600,10 @@ load_other_peripherals(void)
     p                 = ini_section_get_string(cat, "capture_card", "none");
     capture_card_type = capture_card_get_from_internal_name(p);
 
+    /* Beige: the PC-FXGA, one per machine (ISA or C-Bus). */
+    p           = ini_section_get_string(cat, "pcfxga", "none");
+    pcfxga_type = pcfxga_get_from_internal_name(p);
+
     /* Beige: the USB controller card, and what is plugged into it. */
     p             = ini_section_get_string(cat, "usb_card", "none");
     usb_card_type = usb_card_get_from_internal_name(p);
@@ -4004,6 +4009,7 @@ config_load(void)
         io_board_type     = IO_BOARD_NONE;
         modem_card_type   = MODEM_CARD_NONE;
         capture_card_type = CAPTURE_CARD_NONE;
+        pcfxga_type       = PCFXGA_NONE;
         usb_card_type     = 0;
         for (int u = 1; u < USBN_CARDS; u++)
             usbn_card_set(u, 0);
@@ -5594,6 +5600,11 @@ save_other_peripherals(void)
     else
         ini_section_set_string(cat, "capture_card",
                                capture_card_get_internal_name(capture_card_type));
+
+    if (pcfxga_type == PCFXGA_NONE)
+        ini_section_delete_var(cat, "pcfxga");
+    else
+        ini_section_set_string(cat, "pcfxga", pcfxga_get_internal_name(pcfxga_type));
 
     if (usb_card_type == 0)
         ini_section_delete_var(cat, "usb_card");

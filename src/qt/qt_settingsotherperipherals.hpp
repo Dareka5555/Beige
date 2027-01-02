@@ -39,6 +39,9 @@ class SettingsOtherPeripherals : public QWidget {
     class QPushButton *captureConfigure = nullptr;
     class QLabel      *captureHint      = nullptr;
     int                capture_cfg_changed = 0;
+    class QComboBox   *pcfxgaBox        = nullptr; /* Beige: the PC-FXGA, on the same tab */
+    class QPushButton *pcfxgaConfigure  = nullptr;
+    int                pcfxga_cfg_changed = 0;
     void               updateCaptureRow();
 
 public:

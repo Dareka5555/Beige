@@ -6118,3 +6118,12 @@ msgstr "Steckplatz %1"
 
 msgid "%1 Hz (host will resample)"
 msgstr "%1 Hz (Host rechnet die Abtastrate um)"
+
+msgid "PC-FX card:"
+msgstr "PC-FX-Karte:"
+
+msgid "Numeric keypad as pad 1 (8 4 6 2, . 0 1 3 7 9 = I to VI, + = RUN, - = SELECT)"
+msgstr "Ziffernblock als Pad 1 (8 4 6 2, . 0 1 3 7 9 = I bis VI, + = RUN, - = SELECT)"
+
+msgid "CD-ROM drive's audio cable on this card, not on the sound card"
+msgstr "Audiokabel des CD-ROM-Laufwerks an dieser Karte, nicht an der Soundkarte"

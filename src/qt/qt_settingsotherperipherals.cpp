@@ -49,6 +49,7 @@ extern "C" {
 #include <beige/isartc.h>
 #include <beige/io_board.h>
 #include <beige/modem_card.h>
+#include <beige/pcfxga.h>
 #include <beige/vid_capture.h>
 #include <beige/usb_next.h>
 #include <beige/pci.h>
@@ -313,7 +314,22 @@ SettingsOtherPeripherals::SettingsOtherPeripherals(QWidget *parent)
         captureRow->addWidget(captureConfigure);
         captureLayout->addLayout(captureRow);
         captureLayout->addWidget(captureHint);
+
+        /* The PC-FXGA (ISA or C-Bus) shows on a TV of its own. */
+        auto *pcfxgaRow = new QHBoxLayout();
+        pcfxgaBox       = new QComboBox();
+        pcfxgaConfigure = new QPushButton(tr("Configure"));
+        pcfxgaRow->addWidget(new QLabel(tr("PC-FX card:")));
+        pcfxgaRow->addWidget(pcfxgaBox, 1);
+        pcfxgaRow->addWidget(pcfxgaConfigure);
+        captureLayout->addLayout(pcfxgaRow);
         captureLayout->addStretch(1);
+        connect(pcfxgaBox, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index) {
+            pcfxgaConfigure->setEnabled((index >= 0) && (pcfxgaBox->currentData().toInt() != PCFXGA_NONE));
+        });
+        connect(pcfxgaConfigure, &QPushButton::clicked, this, [this]() {
+            pcfxga_cfg_changed |= DeviceConfig::ConfigureDevice(pcfxga_get_device(pcfxgaBox->currentData().toInt()));
+        });
         connect(captureBox, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index) {
             if (index >= 0)
                 updateCaptureRow();
@@ -577,6 +593,18 @@ SettingsOtherPeripherals::onCurrentMachineChanged(int machineId)
     captureBox->blockSignals(false);
     updateCaptureRow();
 
+    // Beige: the PC-FXGA, one per machine.
+    pcfxgaBox->clear();
+    for (int i = 0; i < PCFXGA_COUNT; i++) {
+        const device_t *dev = pcfxga_get_device(i);
+        if ((i != PCFXGA_NONE) && (!device_is_valid(dev, machineId) || !device_available(dev)))
+            continue;
+        pcfxgaBox->addItem((i == PCFXGA_NONE) ? tr("None") : DeviceConfig::DeviceName(dev, pcfxga_get_internal_name(i), 0), i);
+        if (i == pcfxga_type)
+            pcfxgaBox->setCurrentIndex(pcfxgaBox->count() - 1);
+    }
+    pcfxgaBox->setEnabled(pcfxgaBox->count() > 1);
+
     // Memory Expansion Cards (shared UI: ISA or MCA boards depending on
     // the machine bus).  The isamem/mcamem databases and their config
     // globals remain separate; only the four dropdown slots are shared.
@@ -681,7 +709,9 @@ SettingsOtherPeripherals::changed()
     has_changed |= (modem_card_type        != ui->comboBoxModemCard->currentData().toInt());
     has_changed |= modem_card_cfg_changed;
     has_changed |= (capture_card_type      != captureBox->currentData().toInt());
+    has_changed |= (pcfxga_type            != pcfxgaBox->currentData().toInt());
     has_changed |= capture_cfg_changed;
+    has_changed |= pcfxga_cfg_changed;
     for (int c = 0; c < USBN_CARDS; c++)
         has_changed |= (usbn_card_get(c) != usbCard(c));
     has_changed |= (postcard_enabled       != (ui->checkBoxPOSTCard->isChecked() ? 1 : 0));
@@ -737,6 +767,7 @@ SettingsOtherPeripherals::save(int soft)
     capture_card_type      = (machine_has_bus(machineId, MACHINE_BUS_PCI) || machine_has_bus(machineId, MACHINE_BUS_ISA16)) ? captureBox->currentData().toInt() : CAPTURE_CARD_NONE;
     for (int c = 0; c < USBN_CARDS; c++)
         usbn_card_set(c, usbCard(c));
+    pcfxga_type            = pcfxgaBox->currentData().toInt();
     postcard_enabled       = ui->checkBoxPOSTCard->isChecked() ? 1 : 0;
     guest_tools_enabled    = ui->checkBoxGuestTools->isChecked() ? 1 : 0;
     softpower_enabled      = softpower_card_enabled ? 1 : 0;

@@ -139,6 +139,7 @@ add_library(dev OBJECT
     pc98_sdip.c
     pc98_timer.c
     pcf8573.c
+    pcfxga.c
     pci_bridge.c
     phoenix_486_jumper.c
     postcard.c
@@ -218,3 +219,4 @@ if(LIBUSB_FOUND)
 endif()
 
 add_subdirectory(blastem)
+add_subdirectory(pcfx)

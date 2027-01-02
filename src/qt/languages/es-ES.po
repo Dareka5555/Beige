@@ -6070,3 +6070,12 @@ msgstr "Zócalo %1"
 
 msgid "%1 Hz (host will resample)"
 msgstr "%1 Hz (el anfitrión remuestreará)"
+
+msgid "PC-FX card:"
+msgstr "Tarjeta PC-FX:"
+
+msgid "Numeric keypad as pad 1 (8 4 6 2, . 0 1 3 7 9 = I to VI, + = RUN, - = SELECT)"
+msgstr "Teclado numérico como mando 1 (8 4 6 2, . 0 1 3 7 9 = I a VI, + = RUN, - = SELECT)"
+
+msgid "CD-ROM drive's audio cable on this card, not on the sound card"
+msgstr "Cable de audio de la unidad de CD-ROM en esta tarjeta, no en la tarjeta de sonido"

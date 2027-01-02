@@ -6300,3 +6300,12 @@ msgstr "插座 %1"
 
 msgid "%1 Hz (host will resample)"
 msgstr "%1 Hz（由主机重采样）"
+
+msgid "PC-FX card:"
+msgstr "PC-FX 卡:"
+
+msgid "Numeric keypad as pad 1 (8 4 6 2, . 0 1 3 7 9 = I to VI, + = RUN, - = SELECT)"
+msgstr "将数字小键盘用作手柄 1 (8 4 6 2, . 0 1 3 7 9 = I 至 VI, + = RUN, - = SELECT)"
+
+msgid "CD-ROM drive's audio cable on this card, not on the sound card"
+msgstr "CD-ROM 驱动器的音频线接到此卡，而不是声卡"
