@@ -480,6 +480,7 @@ extern const device_t pc9821_cache_device;
 extern const device_t pc9801bx4_cache_device;
 extern const device_t pc9801bx2_cache_device;
 extern const device_t pc9821as_cache_device;
+extern const device_t pc9821ce_cache_device;
 extern const device_t pc9801h98s_cache_device;
 extern const device_t pc9821an_cache_device;
 extern const device_t pc9801vx_chipset_device;

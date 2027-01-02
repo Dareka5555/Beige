@@ -82,7 +82,8 @@ typedef struct pc9821_cache_t {
     uint8_t       h98s; /* local 2: status on 9891h */
     uint8_t       line_shift;
     uint8_t       k6_prefetch;
-    uint8_t       on_flush; /* local 5: watch from the flush on */
+    uint8_t       on_flush; /* local 5 and 6: watch from the flush on */
+    uint8_t       flush;    /* what 043Fh takes for it, bits 7:4 */
     mem_mapping_t mon_map;
 } pc9821_cache_t;
 
@@ -190,7 +191,7 @@ pc9821_cache_ctrl_out(UNUSED(uint16_t port), uint8_t val, void *priv)
 {
     pc9821_cache_t *dev = (pc9821_cache_t *) priv;
 
-    if ((val & 0xf0u) == 0xa0u) {
+    if ((val & 0xf0u) == dev->flush) {
         memset(dev->lines, 0, sizeof(dev->lines));
         dev->miss = 0;
         /* The As fills the cache before it first reads the status (F800:287B). */
@@ -225,8 +226,9 @@ pc9821_cache_init(const device_t *info)
     /* local 0: Ap2 ITF, 8 KiB at 8000h.  local 1: BX4 ITF, up to 32 KiB at
      * 58000h.  local 2: H98S ITF, 8 KiB at 10000h.  local 3: An
      * ITF, 8000h..49FFFh in the Pentium's 32-byte lines.  local 4: BX2 ITF,
-     * 8 KiB at 38000h (F800:342D..3455).  local 5: As and Ce ITFs, which fill
-     * 8000h..BFFFh, read the first half twice and then time the second. */
+     * 8 KiB at 38000h (F800:342D..3455).  local 5: As ITF, which fills
+     * 8000h..BFFFh, reads the first half twice and then watches the second.
+     * local 6: Ce ITF, the same test but with 40h for the flush (F800:1E47). */
     dev->h98s = (uint8_t) (info->local == 2);
     if (dev->h98s) {
         dev->base = 0x00010000u;
@@ -239,11 +241,12 @@ pc9821_cache_init(const device_t *info)
         dev->size = 0x00008000u;
     } else {
         dev->base = 0x00008000u;
-        dev->size = (info->local == 3) ? 0x00042000u : ((info->local == 5) ? 0x00004000u : 0x00002000u);
+        dev->size = (info->local == 3) ? 0x00042000u : ((info->local >= 5) ? 0x00004000u : 0x00002000u);
     }
     dev->line_shift = (info->local == 3) ? 5u : 4u;
     dev->k6_prefetch = (info->local == 3);
-    dev->on_flush = (info->local == 5);
+    dev->on_flush = (info->local >= 5);
+    dev->flush = (info->local == 6) ? 0x40u : 0xa0u;
     mem_mapping_add(&dev->mon_map, dev->base, dev->size,
                     pc9821_cache_read_b, NULL, NULL,
                     pc9821_cache_write_b, pc9821_cache_write_w, pc9821_cache_write_l,
@@ -323,6 +326,20 @@ const device_t pc9821as_cache_device = {
     .internal_name = "pc9821as_cache",
     .flags         = 0,
     .local         = 5,
+    .init          = pc9821_cache_init,
+    .close         = pc9821_cache_close,
+    .reset         = pc9821_cache_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t pc9821ce_cache_device = {
+    .name          = "NEC PC-9821Ce Cache Controller",
+    .internal_name = "pc9821ce_cache",
+    .flags         = 0,
+    .local         = 6,
     .init          = pc9821_cache_init,
     .close         = pc9821_cache_close,
     .reset         = pc9821_cache_reset,

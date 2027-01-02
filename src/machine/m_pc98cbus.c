@@ -177,7 +177,8 @@ machine_pc98_cbus_init(const machine_t *model)
     nec_pc98_attach_video(chipset, video);
     void *motherboard = device_add_params(&pc98_cbus_motherboard_device, chipset);
     if (pc98_has(type, PC98_FEAT_EXT_IO))
-        device_add((type == PC98_MODEL_BX2) ? &pc9801bx2_cache_device : &pc9821as_cache_device);
+        device_add((type == PC98_MODEL_BX2) ? &pc9801bx2_cache_device :
+                   ((type == PC98_MODEL_CE) ? &pc9821ce_cache_device : &pc9821as_cache_device));
     if (type == PC98_MODEL_CE)
         device_add_params(&pc9821ce_cfg_device, chipset);
     if (model->ide_device)
