@@ -1377,6 +1377,14 @@ plat_init_rom_paths(void)
             rom_add_path(roms.constData());
         user = false;
     }
+
+#ifdef Q_OS_HAIKU
+    /* Qt's first location there is the system's cache, which may be emptied: name the
+       folder the native build names. It is searched already, so the order stays. */
+    char folder[1024];
+    if (find_directory(B_USER_NONPACKAGED_DATA_DIRECTORY, -1, false, folder, sizeof(folder)) == B_OK)
+        rom_add_user_path(QDir(QString::fromUtf8(folder)).filePath(EMU_NAME "/roms").toUtf8().constData());
+#endif
 }
 
 void
