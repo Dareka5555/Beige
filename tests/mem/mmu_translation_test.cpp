@@ -15,6 +15,8 @@ int is486, isibm486;
 int cpu_use_exec;
 void mem_debug_check_addr(uint32_t, int) { }
 void (*mem_vga_window_set)(const mem_mapping_t *map); /* vid_svga.c has the emulator's */
+int is_pcjr;
+void pcjr_waitstates(void *) { }
 extern int cpu_lock_active;
 }
 
