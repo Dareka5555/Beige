@@ -204,6 +204,17 @@ keyb_filter(BMessage *message, BHandler **target, BMessageFilter *filter)
 
 static BMessageFilter *filter;
 
+/* The BWindow behind a window, or null. Only Qt's Haiku platform has one:
+   headless, on the offscreen platform, winId() is just a number counted up
+   from 1, and using that as a pointer crashes. */
+static BWindow *
+haiku_window(const QWidget *widget)
+{
+    if (QGuiApplication::platformName().compare(QLatin1String("haiku"), Qt::CaseInsensitive) != 0)
+        return nullptr;
+    return (BWindow *) widget->winId();
+}
+
 #    include <dlfcn.h>
 
 /* Ask app_server to send this window every key while the mouse is captured,
@@ -287,8 +298,10 @@ MainWindow::MainWindow(QWidget *parent)
     status         = std::make_unique<MachineStatus>(this);
 
 #ifdef __HAIKU__
-    filter = new BMessageFilter(B_PROGRAMMED_DELIVERY, B_ANY_SOURCE, keyb_filter);
-    ((BWindow *) this->winId())->AddFilter(filter);
+    if (BWindow *window = haiku_window(this)) {
+        filter = new BMessageFilter(B_PROGRAMMED_DELIVERY, B_ANY_SOURCE, keyb_filter);
+        window->AddFilter(filter);
+    }
 #endif
     setUnifiedTitleAndToolBarOnMac(true);
     extern MainWindow *main_window;
@@ -664,7 +677,7 @@ MainWindow::MainWindow(QWidget *parent)
             if (hook_enabled) {
                 this->grabKeyboard();
 #ifdef __HAIKU__
-                haiku_set_keyboard_grab((BWindow *) this->winId(), true);
+                haiku_set_keyboard_grab(haiku_window(this), true);
 #endif
             }
             if (ui->stackedWidget->mouse_capture_func) {
@@ -678,7 +691,7 @@ MainWindow::MainWindow(QWidget *parent)
         } else {
             this->releaseKeyboard();
 #ifdef __HAIKU__
-            haiku_set_keyboard_grab((BWindow *) this->winId(), false);
+            haiku_set_keyboard_grab(haiku_window(this), false);
 #endif
             if (ui->stackedWidget->mouse_uncapture_func) {
                 ui->stackedWidget->mouse_uncapture_func();
