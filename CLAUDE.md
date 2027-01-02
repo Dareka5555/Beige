@@ -2330,8 +2330,8 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
     2D/DirectDraw driver, its video overlay, (phase 3) pre-transformed Celsius 3D and the tile regions. Cards `nv10_geforce256_agp`
     (10DE:0100, SDR: Leadtek WinFast V03.02.2000 (default), ABIT Siluro, ELSA ERAZOR X 7.06 ASN/PSN -- the PSN
     image differs only in its subsystem ID) and `nv10_geforce_ddr_agp` (0101h: ELSA ERAZOR X2 7.02/7.05), 32/64 MB,
-    PCI revision 10h. PMC_BOOT_0 is 010n00B1h (chip 10h, device
-    id bits 17:16, mask B1); the straps (PEXTDEV_BOOT_0) have AGP 4x/sideband/fast writes at bits 9/10/11,
+    PCI revision 10h. PMC_BOOT_0 is 010n00A3h (chip 10h, device
+    id bits 17:16, mask A3, as a real GeForce DDR reads); the straps (PEXTDEV_BOOT_0) have AGP 4x/sideband/fast writes at bits 9/10/11,
     DISABLED when set, 17:16 the BAR1 size (128 MB here), OVERWRITE at bit 31 (value 15:0; `nv4_straps_cur()`);
     the AGP status adds FW (bit 4) and the command register keeps FW_ENABLE. PFB is a register file
     (`pfb_nv10[]`, 100000h-1003FFh): CFG0 bit 0 the DDR flag, 10020Ch the memory size in bytes (as nouveau and
@@ -2349,16 +2349,15 @@ A fork of [86Box/86Box](https://github.com/86Box/86Box) with extra features.
     12:2, subchannel 18:16, channel 24:20 (`nv4_trapped_addr()`). Its 2D classes are the TNT's renumbered
     (`nv4_class_alias()`, `NV4_GR_CLASS()`: 62h=42h, 93h=53h, 9Fh=5Fh, 94h/95h=54h/55h, 88h=38h, 8Ah=65h,
     89h/63h=77h). Cursor: the driver sets PCRTC_CURSOR (60080Ch, address) and CURSOR_CONFIG (600810h; bit 8
-    in the framebuffer, 16 64x64, 28 alpha blend). An NV10 cursor set up there is 32-bit A8R8G8B8 when CUR_BPP
-    (bit 12) is set, or on a 32 bpp display with PRAMDAC_GENERAL_CONTROL bit 12 (ALT_MODE) set; else 16-bit
-    A1R5G5B5 (`nv4_cursor_bpp()`; inferred, 2026-11-25). Both drivers' resource managers (21.83 nvcore.vxd,
+    in the framebuffer, 16 64x64, 28 alpha blend). An NV10 cursor set up there is 16-bit A1R5G5B5, or
+    32-bit A8R8G8B8 with CUR_BPP (bit 12) set (`nv4_cursor_bpp()`). 21.83 (Win9x) writes 32-bit images only when
+    PMC_BOOT_0 says mask B (`nvdisp.drv`): with the B1h used until 2027-01-02 it did, without CUR_BPP, and its
+    pointer was two half-size copies at 16 bpp. Both drivers' resource managers (21.83 nvcore.vxd,
     45.23 nv4_mini.sys) share one cursor routine: CUR_BPP and GENERAL_CONTROL bit 29 only on chips past the NV10,
-    so a GeForce 256 always gets 02000100h (32x32) or 04010100h (64x64). 21.83 at 32 bpp sets ALT_MODE and
-    writes ARGB images; 45.23 at 32 bpp clears it and writes A1R5G5B5 ones, and at 16 bpp (ALT_MODE = 565:
-    the Bubble demo, 64x64) writes A1R5G5B5 too -- each read as 32-bit showed as two half-size copies.
+    so a GeForce 256 always gets 02000100h (32x32) or 04010100h (64x64).
     Shown (`nv4_cursor_shown()`) by CR31 bit 0, as on the TNT, or by CURSOR_CONFIG bit 0: 71.84 (Win9x) leaves
     CR31 at 0 and uses that bit alone, clearing it while Windows draws the pointer itself (dragging an icon).
-    21.83 at 16 bpp is unchecked. GENERAL_CONTROL keeps only bits 11131131h of a write (bits 29/30 dropped);
+    GENERAL_CONTROL keeps only bits 11131131h of a write (bits 29/30 dropped);
     `Reports\GeForce 256 launch demos 2026-11-25.md`. Also 2026-11-25: cube map faces clamp at their edges
     whatever the address mode (`nv10_cel_tex()`; inferred: Crystal Ball sets wrap and drew dotted face seams).
     A PCRTC_START write with PCRTC_CONFIG bit 0 clear takes effect at once (`nv4_flip()`): svga loads the next
